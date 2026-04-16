@@ -5,7 +5,7 @@ import {
   ChevronUp, ChevronDown, Check, Calendar,
   Stethoscope, History, Edit2, FileText, FlaskConical,
   BarChart2, MoreHorizontal, Gift, Receipt, Undo,
-  Moon, Sun
+  Moon, Sun, Wallet, Activity, CheckCircle2, Clock, XCircle, ArrowRightLeft, Filter, PieChart
 } from 'lucide-react';
 
 // --- دوال مساعدة ---
@@ -39,6 +39,16 @@ interface Visit {
     paid: number;
     remaining: number;
   };
+  splits?: { id: string, name: string, amount: number }[];
+}
+
+interface Withdrawal {
+  id: string;
+  amount: number;
+  date: string;
+  time: string;
+  timestamp: number;
+  note: string;
 }
 
 interface Patient {
@@ -60,6 +70,7 @@ interface Patient {
   complaint?: string;
   diagnosis?: string;
   visits: Visit[];
+  status?: 'ongoing' | 'done' | 'postponed' | 'canceled' | 'transferred';
 }
 
 interface PatientCardProps {
@@ -76,13 +87,25 @@ interface PatientCardProps {
 // ==========================================
 // 1. مكون بطاقة المريض
 // ==========================================
-const PatientCard = ({ patient, index, total, onPress, isCustomSort, onMoveUp, onMoveDown }: PatientCardProps) => (
+const PatientCard = ({ patient, index, total, onPress, isCustomSort, onMoveUp, onMoveDown }: PatientCardProps) => {
+  const getStatusIcon = (status?: string) => {
+    switch (status) {
+      case 'ongoing': return <Activity size={14} className="text-blue-500" />;
+      case 'done': return <CheckCircle2 size={14} className="text-emerald-500" />;
+      case 'postponed': return <Clock size={14} className="text-amber-500" />;
+      case 'canceled': return <XCircle size={14} className="text-red-500" />;
+      case 'transferred': return <ArrowRightLeft size={14} className="text-purple-500" />;
+      default: return <Activity size={14} className="text-gray-300 dark:text-gray-600" />;
+    }
+  };
+
+  return (
   <div 
     onClick={() => onPress(patient)}
     className="bg-white dark:bg-gray-800 my-1.5 p-2 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 cursor-pointer hover:shadow-md transition-shadow flex items-center gap-1"
   >
     <div className="flex-1 min-w-0 pr-1">
-      <h3 className="text-sm font-bold text-gray-800 dark:text-gray-100 leading-tight whitespace-normal break-words">{patient.name}</h3>
+      <h3 className="text-sm font-bold text-gray-800 dark:text-gray-100 leading-tight truncate mb-0.5">{patient.name}</h3>
       <div className="flex items-center gap-2 mt-0.5">
         <p className="text-[9px] text-gray-400 dark:text-gray-500">{patient.date}</p>
         {patient.nextAppointmentDate && (
@@ -94,19 +117,23 @@ const PatientCard = ({ patient, index, total, onPress, isCustomSort, onMoveUp, o
       </div>
     </div>
 
-    <div className="flex flex-col items-center justify-center min-w-[50px]">
-      <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-0.5">التكلفة</p>
-      <p className="text-[13px] font-semibold text-gray-700 dark:text-gray-200">{formatCurrency(patient.cost)}</p>
+    <div className="flex flex-col items-center justify-center min-w-[24px] border-r border-gray-100 dark:border-gray-700 pr-1">
+      {getStatusIcon(patient.status)}
     </div>
 
-    <div className="flex flex-col items-center justify-center min-w-[50px] border-r border-gray-100 dark:border-gray-700 pr-1">
-      <p className="text-[10px] text-[#5a55d2] dark:text-indigo-400 mb-0.5">المدفوع</p>
-      <p className="text-[13px] font-bold text-[#5a55d2] dark:text-indigo-400">{formatCurrency(patient.paid)}</p>
+    <div className="flex flex-col items-center justify-center min-w-[45px] border-r border-gray-100 dark:border-gray-700 pr-1">
+      <p className="text-[9px] text-gray-400 dark:text-gray-500 mb-0.5">التكلفة</p>
+      <p className="text-xs font-semibold text-gray-700 dark:text-gray-200">{formatCurrency(patient.cost)}</p>
     </div>
 
-    <div className="flex flex-col items-center justify-center min-w-[50px] border-r border-gray-100 dark:border-gray-700 pr-1 pl-1">
-      <p className="text-[10px] text-amber-500 dark:text-amber-400 mb-0.5 font-bold">المتبقي</p>
-      <p className="text-[13px] font-black text-amber-500 dark:text-amber-400">{formatCurrency(patient.remaining)}</p>
+    <div className="flex flex-col items-center justify-center min-w-[45px] border-r border-gray-100 dark:border-gray-700 pr-1">
+      <p className="text-[9px] text-[#5a55d2] dark:text-indigo-400 mb-0.5">المدفوع</p>
+      <p className="text-xs font-bold text-[#5a55d2] dark:text-indigo-400">{formatCurrency(patient.paid)}</p>
+    </div>
+
+    <div className="flex flex-col items-center justify-center min-w-[45px] border-r border-gray-100 dark:border-gray-700 pr-1 pl-1">
+      <p className="text-[9px] text-amber-500 dark:text-amber-400 mb-0.5 font-bold">المتبقي</p>
+      <p className="text-xs font-black text-amber-500 dark:text-amber-400">{formatCurrency(patient.remaining)}</p>
     </div>
 
     {isCustomSort && (
@@ -116,7 +143,7 @@ const PatientCard = ({ patient, index, total, onPress, isCustomSort, onMoveUp, o
       </div>
     )}
   </div>
-);
+)};
 
 // ==========================================
 // المكون الرئيسي (App)
@@ -173,21 +200,30 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
   const [isEditingPatientDetails, setIsEditingPatientDetails] = useState(false);
-  const [isEditingFinancialDetails, setIsEditingFinancialDetails] = useState(false);
+  const [isEditingName, setIsEditingName] = useState(false);
   
   const [reportModalType, setReportModalType] = useState('none');
   const [showReports, setShowReports] = useState(false);
   const [showCalculator, setShowCalculator] = useState(false);
+  const [showWithdrawals, setShowWithdrawals] = useState(false);
   
+  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
+  const [withdrawalAmount, setWithdrawalAmount] = useState('');
+  const [withdrawalNote, setWithdrawalNote] = useState('');
+
   const [sortBy, setSortBy] = useState('date');
   const [sortDesc, setSortDesc] = useState(true);
   const [showSortMenu, setShowSortMenu] = useState(false);
+
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [showFilterMenu, setShowFilterMenu] = useState(false);
 
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [showMonthMenu, setShowMonthMenu] = useState(false);
 
   const [calcPercent, setCalcPercent] = useState('30');
   const [deductLabCost, setDeductLabCost] = useState(false);
+  const [deductWithdrawals, setDeductWithdrawals] = useState(false);
   const [calcFromRemaining, setCalcFromRemaining] = useState(false);
   const [calcFromTotal, setCalcFromTotal] = useState(false);
 
@@ -205,6 +241,24 @@ export default function App() {
   const [finAmount, setFinAmount] = useState('');
   const [finNote, setFinNote] = useState('');
   const [finLabWorkType, setFinLabWorkType] = useState('');
+
+  const [showEditAmountsModal, setShowEditAmountsModal] = useState(false);
+  const [editCostAmount, setEditCostAmount] = useState('');
+  const [editPaidAmount, setEditPaidAmount] = useState('');
+
+  const [showCostDetailsModal, setShowCostDetailsModal] = useState(false);
+  const [showVisitSplitModal, setShowVisitSplitModal] = useState(false);
+  const [activeSplitVisitId, setActiveSplitVisitId] = useState<string | null>(null);
+  
+  const [splitName, setSplitName] = useState('');
+  const [splitAmount, setSplitAmount] = useState('');
+  const [tempVisitSplits, setTempVisitSplits] = useState<{ id: string, name: string, amount: number }[]>([]);
+  
+  const [expandedVisits, setExpandedVisits] = useState<string[]>([]);
+  
+  const toggleVisitExpansion = (visitId: string) => {
+    setExpandedVisits(prev => prev.includes(visitId) ? prev.filter(id => id !== visitId) : [...prev, visitId]);
+  };
 
   // حالات جديدة للتحكم في واجهة السجل والنوافذ المنبثقة المخصصة
   const [isHistoryExpanded, setIsHistoryExpanded] = useState(false);
@@ -293,7 +347,7 @@ export default function App() {
   const handleSelectPatient = (patient: Patient) => {
     setSelectedPatient(patient);
     setIsEditingPatientDetails(false);
-    setIsEditingFinancialDetails(false);
+    setIsHistoryExpanded(false);
   };
 
   const originalPatient = selectedPatient ? patients.find(p => p.id === selectedPatient.id) : null;
@@ -307,12 +361,6 @@ export default function App() {
     selectedPatient.diagnosis !== originalPatient.diagnosis
   );
 
-  const isFinancialModified = originalPatient && selectedPatient && (
-    selectedPatient.cost !== originalPatient.cost ||
-    selectedPatient.nextAppointmentDate !== originalPatient.nextAppointmentDate ||
-    selectedPatient.nextAppointmentTime !== originalPatient.nextAppointmentTime
-  );
-
   const handleSavePatientDetails = () => {
     if (selectedPatient) {
       setPatients(prev => prev.map(p => p.id === selectedPatient.id ? selectedPatient : p));
@@ -320,10 +368,18 @@ export default function App() {
     }
   };
 
+  const handleStatusChange = (newStatus: 'ongoing' | 'done' | 'postponed' | 'canceled' | 'transferred') => {
+    if (!selectedPatient) return;
+    const updatedPatient = { ...selectedPatient, status: newStatus };
+    setSelectedPatient(updatedPatient);
+    setPatients(prev => prev.map(p => p.id === updatedPatient.id ? updatedPatient : p));
+  };
+
   const handleCancelPatientDetails = () => {
     if (originalPatient && selectedPatient) {
       setSelectedPatient({
         ...selectedPatient,
+        name: originalPatient.name,
         age: originalPatient.age,
         dateOfBirth: originalPatient.dateOfBirth,
         phone: originalPatient.phone,
@@ -333,26 +389,7 @@ export default function App() {
       });
     }
     setIsEditingPatientDetails(false);
-  };
-
-  const handleSaveFinancialDetails = () => {
-    if (selectedPatient) {
-      setPatients(prev => prev.map(p => p.id === selectedPatient.id ? selectedPatient : p));
-      setIsEditingFinancialDetails(false);
-    }
-  };
-
-  const handleCancelFinancialDetails = () => {
-    if (originalPatient && selectedPatient) {
-      setSelectedPatient({
-        ...selectedPatient,
-        cost: originalPatient.cost,
-        remaining: originalPatient.cost - originalPatient.paid,
-        nextAppointmentDate: originalPatient.nextAppointmentDate,
-        nextAppointmentTime: originalPatient.nextAppointmentTime
-      });
-    }
-    setIsEditingFinancialDetails(false);
+    setIsEditingName(false);
   };
 
   const handleAddSession = () => {
@@ -442,6 +479,10 @@ export default function App() {
     } else if (financialAction === 'lab') {
       labAmt = amt;
       actionName = 'حساب معمل';
+    } else if (financialAction === 'payment') {
+      newPaid += amt;
+      visitPaid = amt;
+      actionName = 'دفعة مالية';
     }
 
     let finalNote = finNote;
@@ -511,6 +552,34 @@ export default function App() {
   const totalSystemRemaining = patients.reduce((sum, p) => sum + (parseFloat(p.remaining as any) || 0), 0);
   const totalSystemLabCost = patients.reduce((sum, p) => sum + getPatientLabCost(p), 0);
 
+  const currentMonthWithdrawals = withdrawals.filter(w => w.date.includes(new Date().toLocaleDateString('ar-EG', { month: 'long' })));
+  const totalMonthWithdrawals = currentMonthWithdrawals.reduce((sum, w) => sum + w.amount, 0);
+
+  const handleAddWithdrawal = () => {
+    const amount = parseFloat(withdrawalAmount);
+    if (!amount || amount <= 0) {
+      showAlert('يرجى إدخال مبلغ صحيح للسحب.');
+      return;
+    }
+    const newWithdrawal: Withdrawal = {
+      id: generateId(),
+      amount,
+      date: getFormattedDate(),
+      time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+      timestamp: Date.now(),
+      note: withdrawalNote.trim()
+    };
+    setWithdrawals([newWithdrawal, ...withdrawals]);
+    setWithdrawalAmount('');
+    setWithdrawalNote('');
+  };
+
+  const handleDeleteWithdrawal = (id: string) => {
+    showConfirm('هل أنت متأكد من حذف عملية السحب هذه؟', () => {
+      setWithdrawals(prev => prev.filter(w => w.id !== id));
+    });
+  };
+
   const moveItem = (index: number, direction: number) => {
     const newPatients = [...patients];
     const targetIndex = index + direction;
@@ -528,6 +597,13 @@ export default function App() {
 
   let displayPatients = patients.filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()));
   if (selectedMonth !== 'all') displayPatients = displayPatients.filter(p => getMonthKey(p.timestamp) === selectedMonth);
+  if (statusFilter !== 'all') {
+    if (statusFilter === 'none') {
+      displayPatients = displayPatients.filter(p => !p.status);
+    } else {
+      displayPatients = displayPatients.filter(p => p.status === statusFilter);
+    }
+  }
 
   if (sortBy !== 'custom') {
     displayPatients.sort((a, b) => {
@@ -653,11 +729,18 @@ export default function App() {
               التقارير المالية
             </button>
             <button 
-              onClick={() => { setShowCalculator(!showCalculator); setShowReports(false); }}
+              onClick={() => { setShowCalculator(!showCalculator); setShowReports(false); setShowWithdrawals(false); }}
               className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-[11px] font-medium transition-colors whitespace-nowrap shadow-sm border ${showCalculator ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:bg-gray-700'}`}
             >
               <Percent size={14} /> 
               حاسبة النسبة
+            </button>
+            <button 
+              onClick={() => { setShowWithdrawals(!showWithdrawals); setShowReports(false); setShowCalculator(false); }}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-[11px] font-medium transition-colors whitespace-nowrap shadow-sm border ${showWithdrawals ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:bg-gray-700'}`}
+            >
+              <Wallet size={14} /> 
+              سحبيات
             </button>
           </div>
 
@@ -688,7 +771,7 @@ export default function App() {
           {/* حاسبة النسبة المتطورة */}
           {showCalculator && (
             <div className="animate-fade-in mb-5">
-              <div className="bg-[#f0f2fb] p-3 rounded-2xl border border-[#e2e6fa] flex flex-col gap-3">
+              <div className="bg-[#f0f2fb] dark:bg-gray-800/50 p-3 rounded-2xl border border-[#e2e6fa] dark:border-gray-700 flex flex-col gap-3">
                 {/* نسخة مصغرة من التفاصيل المالية */}
                 <div className="flex items-center justify-between gap-1 bg-white dark:bg-gray-800 p-2 rounded-xl border border-indigo-50 dark:border-indigo-900/50 shadow-sm">
                   <div className="flex flex-col items-center flex-1 border-l border-gray-100 dark:border-gray-700">
@@ -716,35 +799,101 @@ export default function App() {
                   </div>
                   <div className="flex gap-1 flex-wrap justify-center">
                     {[40, 45, 50, 55, 60].map(pct => (
-                      <button key={pct} onClick={() => setCalcPercent(pct.toString())} className={`px-2 py-1 rounded-lg text-[10px] font-bold ${calcPercent === pct.toString() ? 'bg-white dark:bg-gray-800 text-[#5a55d2] dark:text-indigo-400 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-800'}`}>{pct}%</button>
+                      <button key={pct} onClick={() => setCalcPercent(pct.toString())} className={`px-2 py-1 rounded-lg text-[10px] font-bold ${calcPercent === pct.toString() ? 'bg-white dark:bg-gray-700 text-[#5a55d2] dark:text-indigo-400 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-700'}`}>{pct}%</button>
                     ))}
                   </div>
                   <div className="flex-1 bg-[#10b981] text-white rounded-lg px-2 py-1.5 flex justify-center items-center ml-1">
-                    <span className="text-sm font-black truncate">{formatCurrency(((calcFromTotal ? totalSystemCost : calcFromRemaining ? totalSystemRemaining : totalSystemPaid) - (deductLabCost ? totalSystemLabCost : 0)) * (parseFloat(calcPercent) || 0) / 100)}</span>
+                    <span className="text-sm font-black truncate">{formatCurrency((((calcFromTotal ? totalSystemCost : calcFromRemaining ? totalSystemRemaining : totalSystemPaid) - (deductLabCost ? totalSystemLabCost : 0)) * (parseFloat(calcPercent) || 0) / 100) - (deductWithdrawals ? totalMonthWithdrawals : 0))}</span>
                   </div>
                 </div>
                 
                 {/* صف التحكم (Toggles) */}
-                <div className="flex gap-1.5 flex-wrap">
+                <div className="flex gap-1">
                    <button 
                      onClick={() => setDeductLabCost(!deductLabCost)} 
-                     className={`px-2 py-1 rounded-lg text-[9px] font-bold flex items-center gap-1 transition-colors border ${deductLabCost ? 'bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 border-red-200' : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600'}`}
+                     className={`flex-1 px-1 py-1.5 rounded-lg text-[8px] font-bold flex items-center justify-center gap-1 transition-colors border ${deductLabCost ? 'bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 border-red-200' : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600'}`}
                    >
-                     <FlaskConical size={10} /> {deductLabCost ? 'تم خصم المعمل' : 'استقطاع المعمل؟'}
+                     <FlaskConical size={10} /> {deductLabCost ? 'تم الخصم' : 'خصم المعمل'}
                    </button>
                    <button 
                      onClick={() => { setCalcFromRemaining(!calcFromRemaining); if (!calcFromRemaining) setCalcFromTotal(false); }} 
-                     className={`px-2 py-1 rounded-lg text-[9px] font-bold flex items-center gap-1 transition-colors border ${calcFromRemaining ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 border-amber-200' : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600'}`}
+                     className={`flex-1 px-1 py-1.5 rounded-lg text-[8px] font-bold flex items-center justify-center gap-1 transition-colors border ${calcFromRemaining ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 border-amber-200' : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600'}`}
                    >
-                     <Calculator size={10} /> {calcFromRemaining ? 'حساب من المتبقي' : 'نسبة المتبقي'}
+                     <Calculator size={10} /> {calcFromRemaining ? 'من المتبقي' : 'نسبة المتبقي'}
                    </button>
                    <button 
                      onClick={() => { setCalcFromTotal(!calcFromTotal); if (!calcFromTotal) setCalcFromRemaining(false); }} 
-                     className={`px-2 py-1 rounded-lg text-[9px] font-bold flex items-center gap-1 transition-colors border ${calcFromTotal ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 border-indigo-200 dark:border-indigo-700' : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600'}`}
+                     className={`flex-1 px-1 py-1.5 rounded-lg text-[8px] font-bold flex items-center justify-center gap-1 transition-colors border ${calcFromTotal ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 border-indigo-200 dark:border-indigo-700' : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600'}`}
                    >
-                     <Calculator size={10} /> {calcFromTotal ? 'حساب من الإجمالي' : 'نسبة الإجمالي'}
+                     <Calculator size={10} /> {calcFromTotal ? 'من الإجمالي' : 'نسبة الإجمالي'}
+                   </button>
+                   <button 
+                     onClick={() => setDeductWithdrawals(!deductWithdrawals)} 
+                     className={`flex-1 px-1 py-1.5 rounded-lg text-[8px] font-bold flex items-center justify-center gap-1 transition-colors border ${deductWithdrawals ? 'bg-orange-50 dark:bg-orange-900/20 text-orange-600 dark:text-orange-400 border-orange-200' : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600'}`}
+                   >
+                     <Wallet size={10} /> {deductWithdrawals ? 'تم الخصم' : 'خصم السحبيات'}
                    </button>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* قسم السحبيات */}
+          {showWithdrawals && (
+            <div className="animate-fade-in mb-5">
+              <div className="bg-white dark:bg-gray-800 p-3 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm flex flex-col gap-3">
+                
+                {/* ملخص الشهر */}
+                <div className="bg-orange-50 dark:bg-orange-900/20 p-2 rounded-xl border border-orange-100 dark:border-orange-900/50 flex justify-between items-center">
+                  <span className="text-[10px] font-bold text-orange-800 dark:text-orange-400 flex items-center gap-1">
+                    <Calendar size={12} /> إجمالي سحبيات الشهر الحالي
+                  </span>
+                  <span className="text-sm font-black text-orange-600 dark:text-orange-500">{formatCurrency(totalMonthWithdrawals)}</span>
+                </div>
+
+                {/* إدخال سحب جديد */}
+                <div className="flex gap-1.5">
+                  <input 
+                    type="number" 
+                    placeholder="المبلغ" 
+                    value={withdrawalAmount} 
+                    onChange={(e) => setWithdrawalAmount(e.target.value)} 
+                    className="w-20 text-xs border border-gray-200 dark:border-gray-600 rounded-lg p-1.5 focus:border-[#5a55d2] outline-none text-center bg-transparent dark:text-white" 
+                  />
+                  <input 
+                    type="text" 
+                    placeholder="ملاحظة (اختياري)" 
+                    value={withdrawalNote} 
+                    onChange={(e) => setWithdrawalNote(e.target.value)} 
+                    className="flex-1 text-xs border border-gray-200 dark:border-gray-600 rounded-lg p-1.5 focus:border-[#5a55d2] outline-none bg-transparent dark:text-white" 
+                  />
+                  <button 
+                    onClick={handleAddWithdrawal}
+                    className="bg-orange-500 hover:bg-orange-600 text-white font-bold px-3 py-1.5 rounded-lg transition-colors flex justify-center items-center gap-1 text-xs"
+                  >
+                    <Wallet size={12} /> تأكيد
+                  </button>
+                </div>
+
+                {/* سجل السحبيات */}
+                {withdrawals.length > 0 && (
+                  <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto pr-1">
+                    <h4 className="text-[9px] font-bold text-gray-500 dark:text-gray-400 mb-0.5">سجل السحبيات</h4>
+                    {withdrawals.map(w => (
+                      <div key={w.id} className="flex justify-between items-center p-1.5 bg-gray-50 dark:bg-gray-700/50 rounded-lg border border-gray-100 dark:border-gray-700">
+                        <div className="flex flex-col">
+                          <span className="text-xs font-bold text-gray-800 dark:text-gray-200">{formatCurrency(w.amount)}</span>
+                          {w.note && <span className="text-[9px] text-gray-500 dark:text-gray-400">{w.note}</span>}
+                          <span className="text-[8px] text-gray-400 dark:text-gray-500 mt-0.5">{w.date} - {w.time}</span>
+                        </div>
+                        <button onClick={() => handleDeleteWithdrawal(w.id)} className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-md transition-colors">
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
               </div>
             </div>
           )}
@@ -759,9 +908,36 @@ export default function App() {
               <input type="text" placeholder="بحث..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full border border-gray-200 dark:border-gray-600 bg-transparent dark:text-white rounded-full py-1 pr-7 pl-2 text-xs focus:outline-none focus:border-[#5a55d2]" />
             </div>
             <div className="flex items-center gap-1.5 relative">
-              <button onClick={() => {setShowMonthMenu(!showMonthMenu); setShowSortMenu(false);}} className={`p-1.5 rounded-lg border ${selectedMonth !== 'all' ? 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-200 dark:border-indigo-700 text-[#5a55d2] dark:text-indigo-400' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'}`}><Calendar size={14} /></button>
-              <button onClick={() => {setShowSortMenu(!showSortMenu); setShowMonthMenu(false);}} className={`p-1.5 rounded-lg border ${sortBy !== 'date' || !sortDesc ? 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-200 dark:border-indigo-700 text-[#5a55d2] dark:text-indigo-400' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'}`}><ArrowUpDown size={14} /></button>
+              <button onClick={() => {setShowFilterMenu(!showFilterMenu); setShowSortMenu(false); setShowMonthMenu(false);}} className={`p-1.5 rounded-lg border ${statusFilter !== 'all' ? 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-200 dark:border-indigo-700 text-[#5a55d2] dark:text-indigo-400' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'}`}><Filter size={14} /></button>
+              <button onClick={() => {setShowMonthMenu(!showMonthMenu); setShowSortMenu(false); setShowFilterMenu(false);}} className={`p-1.5 rounded-lg border ${selectedMonth !== 'all' ? 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-200 dark:border-indigo-700 text-[#5a55d2] dark:text-indigo-400' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'}`}><Calendar size={14} /></button>
+              <button onClick={() => {setShowSortMenu(!showSortMenu); setShowMonthMenu(false); setShowFilterMenu(false);}} className={`p-1.5 rounded-lg border ${sortBy !== 'date' || !sortDesc ? 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-200 dark:border-indigo-700 text-[#5a55d2] dark:text-indigo-400' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'}`}><ArrowUpDown size={14} /></button>
             
+              {showFilterMenu && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setShowFilterMenu(false)}></div>
+                  <div className="absolute left-0 top-full mt-2 w-44 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 p-2 z-50 flex flex-col gap-1">
+                    <p className="text-[10px] text-gray-400 dark:text-gray-500 font-bold px-2 py-1">فلترة حسب الحالة:</p>
+                    {[
+                      { id: 'all', label: 'الكل' }, 
+                      { id: 'ongoing', label: 'مستمرة', icon: <Activity size={12} className="text-blue-500" /> }, 
+                      { id: 'done', label: 'مكتملة', icon: <CheckCircle2 size={12} className="text-emerald-500" /> }, 
+                      { id: 'postponed', label: 'مؤجلة', icon: <Clock size={12} className="text-amber-500" /> }, 
+                      { id: 'transferred', label: 'محولة', icon: <ArrowRightLeft size={12} className="text-purple-500" /> },
+                      { id: 'canceled', label: 'ملغية', icon: <XCircle size={12} className="text-red-500" /> }, 
+                      { id: 'none', label: 'غير محددة', icon: <Activity size={12} className="text-gray-300 dark:text-gray-600" /> }
+                    ].map(f => (
+                      <button key={f.id} onClick={() => { setStatusFilter(f.id); setShowFilterMenu(false); }} className={`text-xs px-3 py-2 rounded-lg text-right flex justify-between items-center ${statusFilter === f.id ? 'bg-indigo-50 dark:bg-indigo-900/30 text-[#5a55d2] font-bold' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:bg-gray-700'}`}>
+                        <div className="flex items-center gap-2">
+                          {f.icon}
+                          <span>{f.label}</span>
+                        </div>
+                        {statusFilter === f.id && <Check size={14} />}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
               {showMonthMenu && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowMonthMenu(false)}></div>
@@ -818,14 +994,31 @@ export default function App() {
             نافذة تفاصيل المريض المتقدمة
         ========================================== */}
         {selectedPatient && (
-          <div className="absolute inset-0 z-[100] bg-black/40 flex justify-center items-end sm:items-center sm:p-4 backdrop-blur-sm" onClick={() => { setSelectedPatient(null); setIsEditingPatientDetails(false); setIsEditingFinancialDetails(false); }}>
+          <div className="absolute inset-0 z-[100] bg-black/40 flex justify-center items-end sm:items-center sm:p-4 backdrop-blur-sm" onClick={() => { setSelectedPatient(null); setIsEditingPatientDetails(false); }}>
             <div className="bg-white dark:bg-gray-800 w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[92vh]" onClick={e => e.stopPropagation()}>
               
               <div className="flex justify-between items-center p-4 border-b">
-                <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 leading-none flex items-center gap-2">
-                  <Stethoscope size={20} className="text-[#5a55d2]" /> {selectedPatient.name}
+                <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 leading-none flex items-center gap-2 flex-1 pl-4">
+                  <Stethoscope size={20} className="text-[#5a55d2] shrink-0" /> 
+                  {isEditingName ? (
+                    <div className="flex items-center gap-1 w-full">
+                      <input 
+                        type="text" 
+                        value={selectedPatient.name} 
+                        onChange={(e) => setSelectedPatient({...selectedPatient, name: e.target.value})}
+                        className="bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded px-2 py-1 text-sm w-full outline-none focus:border-[#5a55d2]"
+                        autoFocus
+                      />
+                      <button onClick={() => { setIsEditingName(false); handleSavePatientDetails(); }} className="p-1.5 bg-green-100 text-green-600 rounded hover:bg-green-200 shrink-0"><Check size={14} /></button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 w-full">
+                      <span className="truncate">{selectedPatient.name}</span>
+                      <button onClick={() => setIsEditingName(true)} className="p-1 text-gray-400 hover:text-[#5a55d2] transition-colors shrink-0"><Edit2 size={14} /></button>
+                    </div>
+                  )}
                 </h2>
-                <button onClick={() => { setSelectedPatient(null); setIsEditingPatientDetails(false); setIsEditingFinancialDetails(false); }} className="p-2 bg-gray-100 dark:bg-gray-700 rounded-full hover:bg-gray-200 dark:bg-gray-600 dark:hover:bg-gray-600"><X size={18} /></button>
+                <button onClick={() => { setSelectedPatient(null); setIsEditingPatientDetails(false); setIsEditingName(false); }} className="p-2 bg-gray-100 dark:bg-gray-700 rounded-full hover:bg-gray-200 dark:bg-gray-600 dark:hover:bg-gray-600 shrink-0"><X size={18} /></button>
               </div>
 
               <div className="flex-1 overflow-y-auto p-4">
@@ -876,6 +1069,22 @@ export default function App() {
                         <label htmlFor="selectedPatientDiagnosis" className="absolute right-2 px-1 transition-all duration-200 pointer-events-none text-gray-400 dark:text-gray-500 -top-2 text-[8px] bg-gray-50 dark:bg-gray-800 peer-placeholder-shown:top-2 peer-placeholder-shown:text-xs peer-placeholder-shown:bg-transparent peer-focus:-top-2 peer-focus:text-[8px] peer-focus:bg-gray-50 peer-focus:dark:bg-gray-800 after:content-['...'] after:opacity-0 peer-placeholder-shown:after:opacity-100 peer-focus:after:opacity-0">التشخيص</label>
                       </div>
                     </div>
+                    <div className="flex flex-col gap-1 mt-2">
+                      <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 px-1">حالة المعالجة</span>
+                      <div className="flex gap-1.5">
+                        <div className="flex flex-1 bg-gray-50 dark:bg-gray-700 rounded-xl border border-gray-200 dark:border-gray-600 overflow-hidden">
+                          <button onClick={() => handleStatusChange('ongoing')} className={`flex-1 py-1.5 text-[10px] font-bold transition-colors flex items-center justify-center gap-1 ${selectedPatient.status === 'ongoing' || !selectedPatient.status ? 'bg-blue-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}><Activity size={10} /> مستمرة</button>
+                          <div className="w-px bg-gray-200 dark:bg-gray-600"></div>
+                          <button onClick={() => handleStatusChange('done')} className={`flex-1 py-1.5 text-[10px] font-bold transition-colors flex items-center justify-center gap-1 ${selectedPatient.status === 'done' ? 'bg-emerald-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}><CheckCircle2 size={10} /> مكتملة</button>
+                          <div className="w-px bg-gray-200 dark:bg-gray-600"></div>
+                          <button onClick={() => handleStatusChange('postponed')} className={`flex-1 py-1.5 text-[10px] font-bold transition-colors flex items-center justify-center gap-1 ${selectedPatient.status === 'postponed' ? 'bg-amber-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}><Clock size={10} /> مؤجلة</button>
+                          <div className="w-px bg-gray-200 dark:bg-gray-600"></div>
+                          <button onClick={() => handleStatusChange('transferred')} className={`flex-1 py-1.5 text-[10px] font-bold transition-colors flex items-center justify-center gap-1 ${selectedPatient.status === 'transferred' ? 'bg-purple-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}><ArrowRightLeft size={10} /> محولة</button>
+                          <div className="w-px bg-gray-200 dark:bg-gray-600"></div>
+                          <button onClick={() => handleStatusChange('canceled')} className={`flex-1 py-1.5 text-[10px] font-bold transition-colors flex items-center justify-center gap-1 ${selectedPatient.status === 'canceled' ? 'bg-red-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}><XCircle size={10} /> ملغية</button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -883,22 +1092,12 @@ export default function App() {
                 <div className="mb-4 relative">
                   <div className="flex justify-between items-center mb-2 px-1">
                     <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400">التقرير المالي للمريض</span>
-                    <div className="flex items-center gap-1">
-                      {isFinancialModified && (
-                        <button onClick={handleSaveFinancialDetails} className="p-1.5 rounded-lg bg-green-100 dark:bg-green-900/50 text-green-600 dark:text-green-400 hover:bg-green-200 dark:hover:bg-green-900/70 transition-colors animate-fade-in">
-                          <Check size={14} />
-                        </button>
-                      )}
-                      <button onClick={() => isEditingFinancialDetails ? handleCancelFinancialDetails() : setIsEditingFinancialDetails(true)} className={`p-1.5 rounded-lg transition-colors ${isEditingFinancialDetails ? 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400' : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600'}`}>
-                        {isEditingFinancialDetails ? <X size={14} /> : <Edit2 size={14} />}
-                      </button>
-                      <button 
-                        onClick={() => setShowFinancialMenu(!showFinancialMenu)}
-                        className="p-1 bg-gray-100 dark:bg-gray-700 rounded-lg hover:bg-gray-200 dark:bg-gray-600 dark:hover:bg-gray-600 transition-colors"
-                      >
-                        <MoreHorizontal size={16} className="text-gray-600 dark:text-gray-300" />
-                      </button>
-                    </div>
+                    <button 
+                      onClick={() => setShowFinancialMenu(!showFinancialMenu)}
+                      className="p-1 bg-gray-100 dark:bg-gray-700 rounded-lg hover:bg-gray-200 dark:bg-gray-600 dark:hover:bg-gray-600 transition-colors"
+                    >
+                      <MoreHorizontal size={16} className="text-gray-600 dark:text-gray-300" />
+                    </button>
                     
                     {/* القائمة المنسدلة للعمليات المالية */}
                     {showFinancialMenu && (
@@ -906,18 +1105,26 @@ export default function App() {
                         <div className="fixed inset-0 z-[105]" onClick={() => setShowFinancialMenu(false)}></div>
                         <div className="absolute left-0 top-8 w-44 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 p-1.5 z-[110] flex flex-col gap-0.5 animate-fade-in">
                           <button onClick={() => {setFinancialAction('lab'); setShowFinancialMenu(false);}} className="text-xs px-2 py-2 rounded-lg text-right flex items-center gap-2 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:bg-gray-700"><FlaskConical size={14} className="text-red-500" /> إضافة حساب معمل</button>
+                          <button onClick={() => {setFinancialAction('payment'); setShowFinancialMenu(false);}} className="text-xs px-2 py-2 rounded-lg text-right flex items-center gap-2 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:bg-gray-700"><Wallet size={14} className="text-blue-500" /> تسجيل دفعة</button>
                           <button onClick={() => {setFinancialAction('discount'); setShowFinancialMenu(false);}} className="text-xs px-2 py-2 rounded-lg text-right flex items-center gap-2 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:bg-gray-700"><Gift size={14} className="text-emerald-500" /> عمل خصم للمريض</button>
                           <button onClick={() => {setFinancialAction('fee'); setShowFinancialMenu(false);}} className="text-xs px-2 py-2 rounded-lg text-right flex items-center gap-2 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:bg-gray-700"><Receipt size={14} className="text-amber-500" /> رسوم إضافية</button>
                           <button onClick={() => {setFinancialAction('refund'); setShowFinancialMenu(false);}} className="text-xs px-2 py-2 rounded-lg text-right flex items-center gap-2 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:bg-gray-700"><Undo size={14} className="text-indigo-500" /> استرداد مالي (إرجاع)</button>
+                          <div className="h-px bg-gray-100 dark:bg-gray-700 my-0.5"></div>
+                          <button onClick={() => {
+                            setEditCostAmount(selectedPatient.cost.toString());
+                            setEditPaidAmount(selectedPatient.paid.toString());
+                            setShowEditAmountsModal(true); 
+                            setShowFinancialMenu(false);
+                          }} className="text-xs px-2 py-2 rounded-lg text-right flex items-center gap-2 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:bg-gray-700"><Edit2 size={14} className="text-gray-500" /> تعديل المبالغ</button>
                         </div>
                       </>
                     )}
                   </div>
 
                   <div className="flex gap-2">
-                    <div className={`flex-1 bg-gray-50 dark:bg-gray-700 p-2 rounded-xl text-center border border-gray-100 dark:border-gray-700 transition-all ${isEditingFinancialDetails ? 'ring-1 ring-[#5a55d2]' : 'opacity-80'}`}>
-                      <p className="text-[10px] text-gray-400 dark:text-gray-500 font-bold mb-1">إجمالي التكلفة</p>
-                      <input type="number" value={selectedPatient.cost} onChange={(e) => setSelectedPatient({...selectedPatient, cost: parseFloat(e.target.value)||0, remaining: (parseFloat(e.target.value)||0)-selectedPatient.paid})} readOnly={!isEditingFinancialDetails} className={`w-full text-center text-lg font-bold text-gray-700 dark:text-gray-200 bg-transparent dark:text-white border-0 focus:ring-0 p-0 m-0 ${!isEditingFinancialDetails ? 'pointer-events-none' : ''}`} />
+                    <div onClick={() => setShowCostDetailsModal(true)} className="flex-1 bg-gray-50 dark:bg-gray-700 p-2 rounded-xl text-center border border-gray-100 dark:border-gray-700 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors">
+                      <p className="text-[10px] text-gray-400 dark:text-gray-500 font-bold mb-1 flex justify-center items-center gap-1">إجمالي التكلفة <Info size={10} /></p>
+                      <input type="number" value={selectedPatient.cost} readOnly className="w-full text-center text-lg font-bold text-gray-700 dark:text-gray-200 bg-transparent dark:text-white border-0 focus:ring-0 p-0 m-0 pointer-events-none cursor-pointer" />
                     </div>
                     <div className="flex-1 bg-[#f8f7ff] dark:bg-indigo-900/20 p-2 rounded-xl text-center border border-indigo-50 dark:border-indigo-900/50 flex flex-col justify-center">
                       <p className="text-[10px] text-[#5a55d2] dark:text-indigo-400 font-bold mb-1">إجمالي المدفوعات</p>
@@ -930,11 +1137,11 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className={`bg-indigo-50 dark:bg-indigo-900/30 p-3 rounded-2xl mb-4 border border-indigo-100 dark:border-indigo-800 transition-all ${isEditingFinancialDetails ? 'ring-1 ring-[#5a55d2]' : 'opacity-80'}`}>
+                <div className="bg-indigo-50 dark:bg-indigo-900/30 p-3 rounded-2xl mb-4 border border-indigo-100 dark:border-indigo-800">
                   <h3 className="text-xs font-bold text-[#5a55d2] mb-2 flex items-center gap-1"><Calendar size={14} /> موعد الجلسة القادمة</h3>
                   <div className="flex gap-2">
-                    <input type="text" placeholder="التاريخ (مثلاً: 15 مايو)" value={selectedPatient.nextAppointmentDate} onChange={(e) => setSelectedPatient({...selectedPatient, nextAppointmentDate: e.target.value})} readOnly={!isEditingFinancialDetails} className={`flex-1 text-xs border-0 rounded-lg p-2 focus:ring-1 focus:ring-indigo-300 bg-white dark:bg-gray-800 dark:text-white ${!isEditingFinancialDetails ? 'pointer-events-none' : ''}`} />
-                    <input type="text" placeholder="الساعة" value={selectedPatient.nextAppointmentTime} onChange={(e) => setSelectedPatient({...selectedPatient, nextAppointmentTime: e.target.value})} readOnly={!isEditingFinancialDetails} className={`w-20 text-xs border-0 rounded-lg p-2 focus:ring-1 focus:ring-indigo-300 text-center bg-white dark:bg-gray-800 dark:text-white ${!isEditingFinancialDetails ? 'pointer-events-none' : ''}`} />
+                    <input type="text" placeholder="التاريخ (مثلاً: 15 مايو)" value={selectedPatient.nextAppointmentDate} onChange={(e) => updatePatient({...selectedPatient, nextAppointmentDate: e.target.value})} className="flex-1 text-xs border-0 rounded-lg p-2 focus:ring-1 focus:ring-indigo-300 bg-white dark:bg-gray-800 dark:text-white" />
+                    <input type="text" placeholder="الساعة" value={selectedPatient.nextAppointmentTime} onChange={(e) => updatePatient({...selectedPatient, nextAppointmentTime: e.target.value})} className="w-20 text-xs border-0 rounded-lg p-2 focus:ring-1 focus:ring-indigo-300 text-center bg-white dark:bg-gray-800 dark:text-white" />
                   </div>
                 </div>
 
@@ -944,6 +1151,7 @@ export default function App() {
                     <div className="flex justify-between items-center">
                       <h3 className="text-xs font-bold flex items-center gap-1.5 text-indigo-800 dark:text-indigo-300">
                         {financialAction === 'lab' && <><FlaskConical size={14} className="text-red-500"/> حساب معمل</>}
+                        {financialAction === 'payment' && <><Wallet size={14} className="text-blue-500"/> تسجيل دفعة</>}
                         {financialAction === 'discount' && <><Gift size={14} className="text-emerald-500"/> عمل خصم</>}
                         {financialAction === 'fee' && <><Receipt size={14} className="text-amber-500"/> رسوم إضافية</>}
                         {financialAction === 'refund' && <><Undo size={14} className="text-indigo-500"/> استرداد مالي</>}
@@ -1063,19 +1271,19 @@ export default function App() {
                               {v.notes && <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1 leading-tight">{v.notes}</p>}
                             </div>
                             <div className="text-left flex flex-col items-end justify-center min-w-[70px] pl-1 gap-0.5">
-                              {v.cost > 0 && <span className={`${v.type === 'fee' ? 'text-sm font-black text-amber-600 dark:text-amber-400' : 'text-[10px] font-bold text-gray-500 dark:text-gray-400'}`}>تكلفة: {v.type === 'fee' ? '+' : ''}{formatCurrency(v.cost)}</span>}
-                              {v.cost < 0 && <span className="text-sm font-black text-emerald-500 dark:text-emerald-400">خصم: {formatCurrency(Math.abs(v.cost))}</span>}
+                              {v.cost > 0 && <span className={`${v.type === 'fee' ? 'text-xs font-bold text-amber-600 dark:text-amber-400' : 'text-[10px] font-bold text-gray-500 dark:text-gray-400'}`}>تكلفة: {v.type === 'fee' ? '+' : ''}{formatCurrency(v.cost)}</span>}
+                              {v.cost < 0 && <span className="text-xs font-bold text-emerald-500 dark:text-emerald-400">خصم: {formatCurrency(Math.abs(v.cost))}</span>}
                               
-                              {v.paid > 0 && <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">دفع: +{formatCurrency(v.paid)}</span>}
-                              {v.paid < 0 && <span className="text-sm font-black text-indigo-500 dark:text-indigo-400">إرجاع: {formatCurrency(Math.abs(v.paid))}</span>}
+                              {v.paid > 0 && <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">دفع: +{formatCurrency(v.paid)}</span>}
+                              {v.paid < 0 && <span className="text-xs font-bold text-indigo-500 dark:text-indigo-400">إرجاع: {formatCurrency(Math.abs(v.paid))}</span>}
                               
-                              {v.labCost > 0 && <span className="text-sm font-black text-red-500 dark:text-red-400">معمل: {formatCurrency(v.labCost)}</span>}
+                              {v.labCost > 0 && <span className="text-xs font-bold text-red-500 dark:text-red-400">معمل: {formatCurrency(v.labCost)}</span>}
                               {(!v.cost && !v.paid && !v.labCost) && <span className="text-[10px] text-gray-400 dark:text-gray-500">بدون مبالغ</span>}
                             </div>
                           </div>
 
                           {/* شريط حالة الحساب المصغر بعد العملية */}
-                          <div className="mt-2 bg-gray-50 dark:bg-gray-700 rounded-md p-1.5 flex justify-between items-center text-[9px] text-gray-500 dark:text-gray-400 border border-gray-100 dark:border-gray-700 shadow-sm">
+                          <div className="mt-2 bg-gray-50 dark:bg-gray-700 rounded-md p-2 flex justify-between items-center text-[11px] text-gray-500 dark:text-gray-400 border border-gray-100 dark:border-gray-700 shadow-sm">
                             <span className="font-bold text-gray-600 dark:text-gray-300">الرصيد بعدها:</span>
                             <span>التكلفة: <span className="font-bold text-gray-700 dark:text-gray-200">{formatCurrency(v.snapshot.cost)}</span></span>
                             <span className="text-[#5a55d2] dark:text-indigo-400">المدفوع: <span className="font-bold">{formatCurrency(v.snapshot.paid)}</span></span>
@@ -1098,6 +1306,212 @@ export default function App() {
           </div>
         )}
 
+        {/* نافذة تعديل المبالغ */}
+        {showEditAmountsModal && selectedPatient && (
+          <div className="absolute inset-0 z-[120] bg-black/50 flex justify-center items-center backdrop-blur-sm p-4" onClick={() => setShowEditAmountsModal(false)}>
+            <div className="bg-white dark:bg-gray-800 w-full max-w-sm rounded-2xl shadow-xl flex flex-col p-4" onClick={e => e.stopPropagation()}>
+              <h3 className="text-sm font-bold text-gray-800 dark:text-gray-100 mb-4 flex items-center gap-2">
+                <Edit2 size={16} className="text-[#5a55d2]" /> تعديل المبالغ يدوياً
+              </h3>
+              <div className="flex flex-col gap-3 mb-4">
+                <div>
+                  <label className="text-xs text-gray-500 dark:text-gray-400 mb-1 block">إجمالي التكلفة</label>
+                  <input type="number" value={editCostAmount} onChange={e => setEditCostAmount(e.target.value)} className="w-full border border-gray-200 dark:border-gray-600 rounded-lg p-2 text-sm bg-gray-50 dark:bg-gray-700 dark:text-white outline-none focus:border-[#5a55d2]" />
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500 dark:text-gray-400 mb-1 block">إجمالي المدفوعات</label>
+                  <input type="number" value={editPaidAmount} onChange={e => setEditPaidAmount(e.target.value)} className="w-full border border-gray-200 dark:border-gray-600 rounded-lg p-2 text-sm bg-gray-50 dark:bg-gray-700 dark:text-white outline-none focus:border-[#5a55d2]" />
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button onClick={() => {
+                  const newCost = parseFloat(editCostAmount) || 0;
+                  const newPaid = parseFloat(editPaidAmount) || 0;
+                  updatePatient({
+                    ...selectedPatient,
+                    cost: newCost,
+                    paid: newPaid,
+                    remaining: newCost - newPaid
+                  });
+                  setShowEditAmountsModal(false);
+                }} className="flex-1 bg-[#5a55d2] text-white py-2 rounded-lg text-sm font-bold hover:bg-indigo-700 transition-colors">حفظ التعديلات</button>
+                <button onClick={() => setShowEditAmountsModal(false)} className="flex-1 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 py-2 rounded-lg text-sm font-bold hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">إلغاء</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* نافذة سجل وتفاصيل التكاليف */}
+        {showCostDetailsModal && selectedPatient && (
+          <div className="absolute inset-0 z-[120] bg-black/50 flex justify-center items-center backdrop-blur-sm p-4" onClick={() => setShowCostDetailsModal(false)}>
+            <div className="bg-white dark:bg-gray-800 w-full max-w-sm rounded-2xl shadow-xl flex flex-col max-h-[80vh]" onClick={e => e.stopPropagation()}>
+              <div className="flex justify-between items-center p-4 border-b border-gray-100 dark:border-gray-700">
+                <h3 className="text-sm font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
+                  <PieChart size={16} className="text-[#5a55d2]" /> سجل وتفاصيل التكاليف
+                </h3>
+                <button onClick={() => setShowCostDetailsModal(false)} className="p-1.5 bg-gray-100 dark:bg-gray-700 rounded-full hover:bg-gray-200 dark:hover:bg-gray-600"><X size={14} className="text-gray-600 dark:text-gray-300" /></button>
+              </div>
+              
+              <div className="p-4 flex-1 overflow-y-auto">
+                <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 p-2.5 rounded-lg mb-4">
+                  <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed text-center">💡 تلميح: يمكنك تجزئة تكلفة أي جلسة علاجية إلى إجراءات فرعية متعددة لتوضيح تفاصيل التكلفة.</p>
+                </div>
+
+                <div className="space-y-3">
+                  {selectedPatient.visits.filter(v => typeof v.cost === 'number' && v.cost > 0).map(visit => {
+                    const hasSplits = visit.splits && visit.splits.length > 0;
+                    const isExpanded = expandedVisits.includes(visit.id);
+                    return (
+                      <div key={visit.id} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden shadow-sm">
+                        <div className="p-3 flex justify-between items-center bg-gray-50 dark:bg-gray-700/50">
+                          <div className="flex flex-col">
+                            <span className="text-[10px] text-gray-400 dark:text-gray-500 mb-0.5">{visit.date}</span>
+                            <span className="text-xs font-bold text-gray-800 dark:text-gray-100">{visit.procedure || 'إجراء غير مسمى'}</span>
+                          </div>
+                          <div className="flex flex-col items-end gap-1.5">
+                            <span className="text-sm font-black text-[#5a55d2] dark:text-indigo-400">{formatCurrency(visit.cost)}</span>
+                            <button onClick={() => {
+                              setActiveSplitVisitId(visit.id);
+                              setTempVisitSplits(visit.splits || []);
+                              setShowVisitSplitModal(true);
+                            }} className="text-[9px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 px-2 py-1 rounded text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors flex items-center gap-1 shadow-sm">
+                              <Edit2 size={10} /> {hasSplits ? 'تعديل التجزئة' : 'تجزئة المبلغ ✂️'}
+                            </button>
+                          </div>
+                        </div>
+                        {hasSplits && (
+                          <div className="border-t border-gray-100 dark:border-gray-700">
+                            <button onClick={() => toggleVisitExpansion(visit.id)} className="w-full py-1.5 bg-indigo-50/50 dark:bg-indigo-900/10 text-[10px] text-[#5a55d2] dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors flex justify-center items-center gap-1 font-bold">
+                              تفاصيل الإجراءات الفرعية {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                            </button>
+                            {isExpanded && (
+                              <div className="p-2 bg-white dark:bg-gray-800 space-y-1">
+                                {visit.splits!.map(split => (
+                                  <div key={split.id} className="flex justify-between items-center text-[11px] py-1 px-2 border-b border-gray-50 dark:border-gray-700/50 last:border-0">
+                                    <span className="text-gray-600 dark:text-gray-300 font-bold">{split.name}</span>
+                                    <span className="text-gray-500 dark:text-gray-400">{formatCurrency(split.amount)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {selectedPatient.visits.filter(v => typeof v.cost === 'number' && v.cost > 0).length === 0 && (
+                    <div className="text-center text-xs text-gray-400 dark:text-gray-500 py-4">لا توجد سجلات ذات تكلفة مسجلة لهذا المريض</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* نافذة التجزئة لسجل معين (Sub-modal) */}
+        {showVisitSplitModal && selectedPatient && activeSplitVisitId && (() => {
+          const visit = selectedPatient.visits.find(v => v.id === activeSplitVisitId);
+          if (!visit) return null;
+          
+          const visitCost = Number(visit.cost);
+          const totalSplitsCost = tempVisitSplits.reduce((sum, s) => sum + Number(s.amount), 0);
+          const isMatch = totalSplitsCost === visitCost;
+
+          const handleSaveVisitSplits = () => {
+            if (isMatch) {
+              const updatedVisits = selectedPatient.visits.map(v => 
+                v.id === activeSplitVisitId ? { ...v, splits: tempVisitSplits } : v
+              );
+              updatePatient({ ...selectedPatient, visits: updatedVisits });
+              setShowVisitSplitModal(false);
+            } else {
+              showConfirm(`مجموع أرقام التجزئة (${formatCurrency(totalSplitsCost)}) يختلف عن التكلفة المسجلة للجلسة (${formatCurrency(visitCost)}). هل أنت متأكد من رغبتك في اعتماد المجموع الجديد وتغيير التكلفة الكلية للمريض لتتوافق مع هذا التعديل؟`, () => {
+                const costDifference = totalSplitsCost - visitCost;
+                const updatedVisits = selectedPatient.visits.map(v => 
+                  v.id === activeSplitVisitId ? { ...v, splits: tempVisitSplits, cost: totalSplitsCost } : v
+                );
+                const newTotalCost = Number(selectedPatient.cost) + costDifference;
+                updatePatient({
+                  ...selectedPatient,
+                  cost: newTotalCost,
+                  remaining: newTotalCost - Number(selectedPatient.paid),
+                  visits: updatedVisits
+                });
+                setShowVisitSplitModal(false);
+              });
+            }
+          };
+
+          return (
+            <div className="absolute inset-0 z-[130] bg-black/60 flex justify-center items-center backdrop-blur-sm p-4" onClick={() => setShowVisitSplitModal(false)}>
+              <div className="bg-white dark:bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl flex flex-col max-h-[80vh]" onClick={e => e.stopPropagation()}>
+                <div className="flex justify-between items-center p-3 border-b border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 rounded-t-2xl">
+                  <h3 className="text-xs font-bold text-gray-800 dark:text-gray-100 flex items-center gap-1.5 truncate pr-2">
+                    <PieChart size={14} className="text-[#5a55d2] shrink-0" /> تجزئة: {visit.procedure || 'إجراء غير مسمى'}
+                  </h3>
+                  <button onClick={() => setShowVisitSplitModal(false)} className="p-1.5 bg-white dark:bg-gray-700 rounded-full hover:bg-gray-100 dark:hover:bg-gray-600"><X size={14} className="text-gray-600 dark:text-gray-300" /></button>
+                </div>
+                
+                <div className="p-4 flex-1 overflow-y-auto">
+                  <div className="flex justify-between items-center bg-indigo-50 dark:bg-indigo-900/30 p-2.5 rounded-xl border border-indigo-100 dark:border-indigo-800 mb-4">
+                    <span className="text-xs font-bold text-indigo-700 dark:text-indigo-400">التكلفة المسجلة للجلسة:</span>
+                    <span className="text-sm font-black text-indigo-700 dark:text-indigo-400">{formatCurrency(visitCost)}</span>
+                  </div>
+
+                  <div className="space-y-2 mb-4">
+                    {tempVisitSplits.map(split => (
+                      <div key={split.id} className="flex justify-between items-center bg-white dark:bg-gray-800 p-2 rounded-lg border border-gray-100 dark:border-gray-700 shadow-sm">
+                        <span className="text-xs font-bold text-gray-700 dark:text-gray-200">{split.name}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-gray-600 dark:text-gray-300">{formatCurrency(split.amount)}</span>
+                          <button onClick={() => {
+                            setTempVisitSplits(tempVisitSplits.filter(s => s.id !== split.id));
+                          }} className="p-1 text-red-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded"><Trash2 size={12} /></button>
+                        </div>
+                      </div>
+                    ))}
+                    {tempVisitSplits.length === 0 && (
+                      <div className="text-center text-xs text-gray-400 dark:text-gray-500 py-3 bg-gray-50 dark:bg-gray-700/30 rounded-lg border border-dashed border-gray-200 dark:border-gray-600">القائمة فارغة، أضف إجراءات فرعية أسفله</div>
+                    )}
+                  </div>
+                  
+                  <div className="flex justify-between items-center bg-amber-50 dark:bg-amber-900/20 p-2 rounded-lg border border-amber-100 dark:border-amber-800 mb-4">
+                    <span className="text-xs font-bold text-amber-700 dark:text-amber-400">إجمالي التجزئة:</span>
+                    <span className={`text-sm font-black ${isMatch ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                      {formatCurrency(totalSplitsCost)}
+                    </span>
+                  </div>
+
+                  <div className="flex gap-2 items-end bg-blue-50 dark:bg-blue-900/20 p-3 rounded-xl border border-blue-100 dark:border-blue-800">
+                    <div className="flex-1">
+                      <label className="text-[10px] text-blue-600 dark:text-blue-400 mb-1 block">اسم الإجراء</label>
+                      <input type="text" value={splitName} onChange={e => setSplitName(e.target.value)} className="w-full text-xs border border-blue-200 dark:border-blue-700 rounded-lg p-2 bg-white dark:bg-gray-800 outline-none focus:border-[#5a55d2]" />
+                    </div>
+                    <div className="w-24">
+                      <label className="text-[10px] text-blue-600 dark:text-blue-400 mb-1 block">المبلغ</label>
+                      <input type="number" value={splitAmount} onChange={e => setSplitAmount(e.target.value)} className="w-full text-xs border border-blue-200 dark:border-blue-700 rounded-lg p-2 bg-white dark:bg-gray-800 outline-none focus:border-[#5a55d2] text-center" />
+                    </div>
+                    <button onClick={() => {
+                      if (!splitName || !splitAmount) return;
+                      const amt = parseFloat(splitAmount);
+                      if (amt <= 0) return;
+                      setTempVisitSplits([...tempVisitSplits, { id: generateId(), name: splitName, amount: amt }]);
+                      setSplitName('');
+                      setSplitAmount('');
+                    }} className="bg-[#5a55d2] text-white p-2 rounded-lg hover:bg-indigo-700 transition-colors h-[34px] w-[34px] flex justify-center items-center shrink-0 shadow-sm"><Plus size={16} /></button>
+                  </div>
+                  
+                  <div className="mt-6 flex gap-2">
+                    <button onClick={handleSaveVisitSplits} className="flex-1 bg-[#5a55d2] text-white py-2.5 rounded-xl text-sm font-bold hover:bg-indigo-700 transition-colors flex justify-center items-center gap-2 shadow-sm">
+                      <Check size={16} /> حفظ التجزئة واعتمادها
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* نافذة التقارير المجمعة */}
         {reportModalType !== 'none' && (
           <div className="absolute inset-0 z-[110] bg-black/50 flex justify-center items-center backdrop-blur-sm p-4" onClick={() => setReportModalType('none')}>
@@ -1114,7 +1528,7 @@ export default function App() {
               </div>
               <div className="flex-1 overflow-y-auto p-4">
                 {reportData.map(p => (
-                  <div key={p.id} onClick={() => { setSelectedPatient(p); setReportModalType('none'); }} className="flex justify-between items-center border-b border-gray-50 dark:border-gray-700 py-3 cursor-pointer hover:bg-gray-50 dark:bg-gray-700 px-2 rounded-lg transition-colors">
+                  <div key={p.id} onClick={() => { handleSelectPatient(p); setReportModalType('none'); }} className="flex justify-between items-center border-b border-gray-50 dark:border-gray-700 py-3 cursor-pointer hover:bg-gray-50 dark:bg-gray-700 px-2 rounded-lg transition-colors">
                     <span className="font-bold text-sm text-gray-800 dark:text-gray-100">{p.name}</span>
                     <span className={`font-black px-3 py-1 rounded-lg text-sm ${reportModalType === 'debts' ? 'text-amber-500 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20' : reportModalType === 'paid' ? 'text-[#5a55d2] dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/30' : reportModalType === 'lab' ? 'text-red-500 dark:text-red-400 bg-red-50 dark:bg-red-900/20' : 'text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700'}`}>
                       {p.val}
@@ -1122,7 +1536,7 @@ export default function App() {
                   </div>
                 ))}
                 {reportData.length === 0 && (
-                  <div className="text-center text-gray-500 dark:text-gray-400 py-6 text-sm">لا توجد بيانات مرتبطة بهذا القسم 🎉</div>
+                  <div className="text-center text-gray-500 dark:text-gray-400 py-6 text-sm">لا توجد بيانات مرتبطة بهذا القسم</div>
                 )}
               </div>
             </div>
