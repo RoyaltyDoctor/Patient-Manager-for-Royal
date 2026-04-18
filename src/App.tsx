@@ -1259,7 +1259,13 @@ export default function App() {
                             </div>
                           </div>
 
-                          <div className="flex justify-between items-start w-full">
+                          <div className="flex justify-between items-start w-full cursor-pointer hover:bg-gray-50/50 dark:hover:bg-gray-700/30 rounded-md transition-colors p-1 -m-1" onClick={() => {
+                            if (!v.isFinancial && v.cost > 0) {
+                              setActiveSplitVisitId(v.id);
+                              setTempVisitSplits(v.splits || []);
+                              setShowVisitSplitModal(true);
+                            }
+                          }}>
                             <div className="flex-1 pr-1">
                               <p className={`text-xs font-bold leading-tight mb-1 flex items-center gap-1 ${v.type === 'discount' ? 'text-emerald-600 dark:text-emerald-400' : v.type === 'refund' ? 'text-indigo-500 dark:text-indigo-400' : v.type === 'fee' ? 'text-amber-600 dark:text-amber-400' : v.type === 'lab' ? 'text-red-500 dark:text-red-400' : 'text-gray-800 dark:text-gray-100'}`}>
                                 {v.type === 'discount' && <Gift size={12}/>}
@@ -1281,6 +1287,21 @@ export default function App() {
                               {(!v.cost && !v.paid && !v.labCost) && <span className="text-[10px] text-gray-400 dark:text-gray-500">بدون مبالغ</span>}
                             </div>
                           </div>
+
+                          {/* عرض التجزئة المصغرة في السجل */}
+                          {v.splits && v.splits.length > 0 && (
+                            <div className="mt-2 bg-indigo-50/50 dark:bg-indigo-900/10 rounded-lg p-2 border border-indigo-100/50 dark:border-indigo-800/50">
+                              <p className="text-[9px] text-[#5a55d2] font-bold mb-1 opacity-70">تفاصيل الإجراءات (التجزئة):</p>
+                              <div className="space-y-1">
+                                {v.splits.map(split => (
+                                  <div key={split.id} className="flex justify-between items-center text-[10px]">
+                                    <span className="text-gray-600 dark:text-gray-300 font-medium before:content-['•'] before:mr-0.5 before:ml-1 before:text-indigo-300">- {split.name}</span>
+                                    <span className="text-gray-500 font-bold">{formatCurrency(split.amount)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
 
                           {/* شريط حالة الحساب المصغر بعد العملية */}
                           <div className="mt-2 bg-gray-50 dark:bg-gray-700 rounded-md p-2 flex justify-between items-center text-[11px] text-gray-500 dark:text-gray-400 border border-gray-100 dark:border-gray-700 shadow-sm">
@@ -1354,7 +1375,7 @@ export default function App() {
               
               <div className="p-4 flex-1 overflow-y-auto">
                 <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 p-2.5 rounded-lg mb-4">
-                  <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed text-center">💡 تلميح: يمكنك تجزئة تكلفة أي جلسة علاجية إلى إجراءات فرعية متعددة لتوضيح تفاصيل التكلفة.</p>
+                  <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed text-center">💡 تلميح: يمكنك تجزئة التكلفة الكلية لأي جلسة علاجية إلى إجراءات فرعية متعددة لتوضيح تفاصيل التكلفة.</p>
                 </div>
 
                 <div className="space-y-3">
@@ -1454,7 +1475,7 @@ export default function App() {
                 
                 <div className="p-4 flex-1 overflow-y-auto">
                   <div className="flex justify-between items-center bg-indigo-50 dark:bg-indigo-900/30 p-2.5 rounded-xl border border-indigo-100 dark:border-indigo-800 mb-4">
-                    <span className="text-xs font-bold text-indigo-700 dark:text-indigo-400">التكلفة المسجلة للجلسة:</span>
+                    <span className="text-xs font-bold text-indigo-700 dark:text-indigo-400">إجمالي التكلفة المسجلة:</span>
                     <span className="text-sm font-black text-indigo-700 dark:text-indigo-400">{formatCurrency(visitCost)}</span>
                   </div>
 
@@ -1476,7 +1497,7 @@ export default function App() {
                   </div>
                   
                   <div className="flex justify-between items-center bg-amber-50 dark:bg-amber-900/20 p-2 rounded-lg border border-amber-100 dark:border-amber-800 mb-4">
-                    <span className="text-xs font-bold text-amber-700 dark:text-amber-400">إجمالي التجزئة:</span>
+                    <span className="text-xs font-bold text-amber-700 dark:text-amber-400">إجمالي تكلفة الإجراءات:</span>
                     <span className={`text-sm font-black ${isMatch ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
                       {formatCurrency(totalSplitsCost)}
                     </span>
