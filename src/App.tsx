@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Plus, Trash2, Search, Calculator, User, 
   List, X, Percent, Info, ArrowUpDown, 
@@ -206,6 +206,7 @@ export default function App() {
   const [showReports, setShowReports] = useState(false);
   const [showCalculator, setShowCalculator] = useState(false);
   const [showWithdrawals, setShowWithdrawals] = useState(false);
+  const [highlightEditBtn, setHighlightEditBtn] = useState(false);
   
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [withdrawalAmount, setWithdrawalAmount] = useState('');
@@ -248,11 +249,15 @@ export default function App() {
 
   const [showCostDetailsModal, setShowCostDetailsModal] = useState(false);
   const [showVisitSplitModal, setShowVisitSplitModal] = useState(false);
+  const [showPatientPaidModal, setShowPatientPaidModal] = useState(false);
   const [activeSplitVisitId, setActiveSplitVisitId] = useState<string | null>(null);
   
   const [splitName, setSplitName] = useState('');
   const [splitAmount, setSplitAmount] = useState('');
   const [tempVisitSplits, setTempVisitSplits] = useState<{ id: string, name: string, amount: number }[]>([]);
+  const [editingSplitId, setEditingSplitId] = useState<string | null>(null);
+  const [editingSplitName, setEditingSplitName] = useState('');
+  const [editingSplitAmount, setEditingSplitAmount] = useState('');
   
   const [expandedVisits, setExpandedVisits] = useState<string[]>([]);
   
@@ -348,6 +353,25 @@ export default function App() {
     setSelectedPatient(patient);
     setIsEditingPatientDetails(false);
     setIsHistoryExpanded(false);
+  };
+
+  const clickAttemptsRef = useRef(0);
+  const lastClickTimeRef = useRef(0);
+
+  const handlePatientDetailClick = () => {
+    if (isEditingPatientDetails) return;
+    const now = Date.now();
+    if (now - lastClickTimeRef.current <= 5000) {
+      clickAttemptsRef.current += 1;
+      if (clickAttemptsRef.current >= 2) {
+        setHighlightEditBtn(true);
+        setTimeout(() => setHighlightEditBtn(false), 800);
+        clickAttemptsRef.current = 0;
+      }
+    } else {
+      clickAttemptsRef.current = 1;
+    }
+    lastClickTimeRef.current = now;
   };
 
   const originalPatient = selectedPatient ? patients.find(p => p.id === selectedPatient.id) : null;
@@ -455,6 +479,16 @@ export default function App() {
 
     let newCost = parseFloat(selectedPatient.cost as any) || 0;
     let newPaid = parseFloat(selectedPatient.paid as any) || 0;
+
+    let oldVisit: Visit | undefined;
+    if (editingVisitId) {
+      oldVisit = selectedPatient.visits.find(v => v.id === editingVisitId);
+      if (oldVisit) {
+        newCost -= (oldVisit.cost || 0);
+        newPaid -= (oldVisit.paid || 0);
+      }
+    }
+
     let actionName = '';
     let visitCost = 0;
     let visitPaid = 0;
@@ -488,6 +522,22 @@ export default function App() {
     let finalNote = finNote;
     if (financialAction === 'lab' && finLabWorkType) {
       finalNote = finNote ? `${finNote} - نوع العمل: ${finLabWorkType}` : `نوع العمل: ${finLabWorkType}`;
+    }
+
+    if (editingVisitId) {
+      const updatedVisits = selectedPatient.visits.map(v => 
+        v.id === editingVisitId ? { ...v, cost: visitCost, paid: visitPaid, labCost: labAmt, notes: finalNote, procedure: actionName } : v
+      );
+      updatePatient({
+        ...selectedPatient,
+        cost: newCost,
+        paid: newPaid,
+        remaining: newCost - newPaid,
+        visits: updatedVisits
+      });
+      setEditingVisitId(null);
+      setFinancialAction(null); setFinAmount(''); setFinNote(''); setFinLabWorkType('');
+      return;
     }
 
     const newVisit: Visit = {
@@ -534,13 +584,67 @@ export default function App() {
   };
 
   const handleEditSession = (visit: Visit) => {
-    if (visit.isFinancial) { showAlert('لا يمكن تعديل العمليات المالية المباشرة، قم بالتراجع عنها وإضافتها من جديد إن لزم الأمر.'); return; }
+    if (visit.isFinancial) {
+      setEditingVisitId(visit.id);
+      setFinancialAction(visit.type as FinancialActionType);
+      
+      if (visit.type === 'lab') {
+        setFinAmount(visit.labCost ? visit.labCost.toString() : '');
+        let parsedNote = '';
+        let parsedWorkType = '';
+        if (visit.notes) {
+          const parts = visit.notes.split(' - نوع العمل: ');
+          if (parts.length === 2) {
+            parsedNote = parts[0];
+            parsedWorkType = parts[1];
+          } else if (visit.notes.startsWith('نوع العمل: ')) {
+            parsedWorkType = visit.notes.replace('نوع العمل: ', '');
+          } else {
+            parsedNote = visit.notes;
+          }
+        }
+        setFinNote(parsedNote);
+        setFinLabWorkType(parsedWorkType);
+      } else {
+        const amt = visit.cost ? Math.abs(visit.cost) : (visit.paid ? Math.abs(visit.paid) : 0);
+        setFinAmount(amt ? amt.toString() : '');
+        setFinNote(visit.notes || '');
+        setFinLabWorkType('');
+      }
+
+      setTimeout(() => {
+        const finBox = document.getElementById('financial-edit-box');
+        if (finBox) {
+          finBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          const container = document.getElementById('patient-modal-scroll');
+          if (container) {
+            container.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        }
+      }, 100);
+      
+      return;
+    }
     setEditingVisitId(visit.id);
     setSessionProcedure(visit.procedure);
     setSessionCost(visit.cost ? visit.cost.toString() : '');
     setSessionPaid(visit.paid ? visit.paid.toString() : '');
     setSessionNotes(visit.notes || '');
     setShowSessionDetails(!!visit.notes);
+    
+    // التمرير مباشرة إلى قسم إضافة/تعديل البيانات وتنشيط الحقل
+    setTimeout(() => {
+      const editBox = document.getElementById('session-edit-box');
+      if (editBox) {
+        editBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        const container = document.getElementById('patient-modal-scroll');
+        if (container) {
+          container.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }
+    }, 100);
   };
 
   const getPatientLabCost = (patient: Patient) => {
@@ -998,8 +1102,8 @@ export default function App() {
             <div className="bg-white dark:bg-gray-800 w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[92vh]" onClick={e => e.stopPropagation()}>
               
               <div className="flex justify-between items-center p-4 border-b">
-                <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 leading-none flex items-center gap-2 flex-1 pl-4">
-                  <Stethoscope size={20} className="text-[#5a55d2] shrink-0" /> 
+                <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 leading-normal flex items-center gap-2 flex-1 pl-4 pt-1">
+                  <User size={20} className="text-[#5a55d2] shrink-0" /> 
                   {isEditingName ? (
                     <div className="flex items-center gap-1 w-full">
                       <input 
@@ -1021,7 +1125,7 @@ export default function App() {
                 <button onClick={() => { setSelectedPatient(null); setIsEditingPatientDetails(false); setIsEditingName(false); }} className="p-2 bg-gray-100 dark:bg-gray-700 rounded-full hover:bg-gray-200 dark:bg-gray-600 dark:hover:bg-gray-600 shrink-0"><X size={18} /></button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4">
+              <div className="flex-1 overflow-y-auto p-4" id="patient-modal-scroll">
                 {/* تفاصيل المريض الإضافية */}
                 <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded-2xl mb-4 border border-gray-100 dark:border-dashed dark:border-gray-600">
                   <div className="flex justify-between items-center mb-2">
@@ -1032,14 +1136,15 @@ export default function App() {
                           <Check size={14} />
                         </button>
                       )}
-                      <button onClick={() => isEditingPatientDetails ? handleCancelPatientDetails() : setIsEditingPatientDetails(true)} className={`p-1.5 rounded-lg transition-colors ${isEditingPatientDetails ? 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400' : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600'}`}>
+                      <button onClick={() => isEditingPatientDetails ? handleCancelPatientDetails() : setIsEditingPatientDetails(true)} className={`p-1.5 rounded-lg transition-all ${isEditingPatientDetails ? 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400' : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600'} ${highlightEditBtn ? 'ring-4 ring-indigo-300 dark:ring-indigo-600 scale-110 shadow-lg bg-indigo-100 dark:bg-indigo-800 text-indigo-600' : ''}`}>
                         {isEditingPatientDetails ? <X size={14} /> : <Edit2 size={14} />}
                       </button>
                     </div>
                   </div>
                   <div className="flex flex-col gap-2">
-                    <div className="flex gap-1.5">
-                      <div className={`flex border border-gray-200 dark:border-gray-600 rounded-xl bg-transparent transition-all ${isEditingPatientDetails ? 'focus-within:border-[#5a55d2] focus-within:ring-1 focus-within:ring-[#5a55d2]' : 'opacity-80'}`}>
+                    <div onClick={handlePatientDetailClick} className="flex flex-col gap-2">
+                      <div className="flex gap-1.5">
+                        <div className={`flex border border-gray-200 dark:border-gray-600 rounded-xl bg-transparent transition-all ${isEditingPatientDetails ? 'focus-within:border-[#5a55d2] focus-within:ring-1 focus-within:ring-[#5a55d2]' : 'opacity-80'}`}>
                         <div className="relative w-12 border-l border-gray-200 dark:border-gray-600">
                           <input id="selectedPatientAge" type="number" placeholder="العمر" value={selectedPatient.age || ''} onChange={(e) => handlePatientAgeChange(selectedPatient, e.target.value)} readOnly={!isEditingPatientDetails} className={`peer w-full text-xs bg-transparent dark:text-white rounded-r-xl p-2 text-center outline-none placeholder-transparent ${!isEditingPatientDetails ? 'pointer-events-none' : ''}`} />
                           <label htmlFor="selectedPatientAge" className="absolute right-0 left-0 mx-auto w-fit px-1 transition-all duration-200 pointer-events-none text-gray-400 dark:text-gray-500 -top-2 text-[8px] bg-gray-50 dark:bg-gray-800 peer-placeholder-shown:top-2 peer-placeholder-shown:text-xs peer-placeholder-shown:bg-transparent peer-focus:-top-2 peer-focus:text-[8px] peer-focus:bg-gray-50 peer-focus:dark:bg-gray-800 z-20">العمر</label>
@@ -1054,9 +1159,13 @@ export default function App() {
                         <label htmlFor="selectedPatientPhone" className="absolute right-0 left-0 mx-auto w-fit px-1 transition-all duration-200 pointer-events-none text-gray-400 dark:text-gray-500 -top-2 text-[8px] bg-gray-50 dark:bg-gray-800 peer-placeholder-shown:top-2 peer-placeholder-shown:text-xs peer-placeholder-shown:bg-transparent peer-focus:-top-2 peer-focus:text-[8px] peer-focus:bg-gray-50 peer-focus:dark:bg-gray-800">رقم الهاتف</label>
                       </div>
                       <div className={`flex w-24 bg-gray-50 dark:bg-gray-700 rounded-xl border border-gray-200 dark:border-gray-600 overflow-hidden ${!isEditingPatientDetails ? 'opacity-80' : ''}`}>
-                        <button disabled={!isEditingPatientDetails} onClick={() => setSelectedPatient({...selectedPatient, gender: 'ذكر'})} className={`flex-1 py-2 text-xs font-bold transition-colors ${selectedPatient.gender === 'ذكر' ? 'bg-blue-500 dark:bg-blue-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}>ذكر</button>
+                        <div className="flex-1 flex" onClick={() => { if (isEditingPatientDetails) { setSelectedPatient({...selectedPatient, gender: 'ذكر'}) } else { handlePatientDetailClick() } }}>
+                          <button disabled={!isEditingPatientDetails} className={`w-full py-2 text-xs font-bold transition-colors pointer-events-none ${selectedPatient.gender === 'ذكر' ? 'bg-blue-500 dark:bg-blue-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}>ذكر</button>
+                        </div>
                         <div className="w-px bg-gray-200 dark:bg-gray-600"></div>
-                        <button disabled={!isEditingPatientDetails} onClick={() => setSelectedPatient({...selectedPatient, gender: 'أنثى'})} className={`flex-1 py-2 text-xs font-bold transition-colors ${selectedPatient.gender === 'أنثى' ? 'bg-pink-500 dark:bg-pink-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}>أنثى</button>
+                        <div className="flex-1 flex" onClick={() => { if (isEditingPatientDetails) { setSelectedPatient({...selectedPatient, gender: 'أنثى'}) } else { handlePatientDetailClick() } }}>
+                          <button disabled={!isEditingPatientDetails} className={`w-full py-2 text-xs font-bold transition-colors pointer-events-none ${selectedPatient.gender === 'أنثى' ? 'bg-pink-500 dark:bg-pink-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}>أنثى</button>
+                        </div>
                       </div>
                     </div>
                     <div className="flex gap-1.5">
@@ -1069,11 +1178,12 @@ export default function App() {
                         <label htmlFor="selectedPatientDiagnosis" className="absolute right-2 px-1 transition-all duration-200 pointer-events-none text-gray-400 dark:text-gray-500 -top-2 text-[8px] bg-gray-50 dark:bg-gray-800 peer-placeholder-shown:top-2 peer-placeholder-shown:text-xs peer-placeholder-shown:bg-transparent peer-focus:-top-2 peer-focus:text-[8px] peer-focus:bg-gray-50 peer-focus:dark:bg-gray-800 after:content-['...'] after:opacity-0 peer-placeholder-shown:after:opacity-100 peer-focus:after:opacity-0">التشخيص</label>
                       </div>
                     </div>
-                    <div className="flex flex-col gap-1 mt-2">
-                      <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 px-1">حالة المعالجة</span>
-                      <div className="flex gap-1.5">
-                        <div className="flex flex-1 bg-gray-50 dark:bg-gray-700 rounded-xl border border-gray-200 dark:border-gray-600 overflow-hidden">
-                          <button onClick={() => handleStatusChange('ongoing')} className={`flex-1 py-1.5 text-[10px] font-bold transition-colors flex items-center justify-center gap-1 ${selectedPatient.status === 'ongoing' || !selectedPatient.status ? 'bg-blue-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}><Activity size={10} /> مستمرة</button>
+                  </div>
+                  <div className="flex flex-col gap-1 mt-2">
+                    <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 px-1">حالة المعالجة</span>
+                    <div className="flex gap-1.5">
+                      <div className="flex flex-1 bg-gray-50 dark:bg-gray-700 rounded-xl border border-gray-200 dark:border-gray-600 overflow-hidden">
+                        <button onClick={() => handleStatusChange('ongoing')} className={`flex-1 py-1.5 text-[10px] font-bold transition-colors flex items-center justify-center gap-1 ${selectedPatient.status === 'ongoing' || !selectedPatient.status ? 'bg-blue-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}><Activity size={10} /> مستمرة</button>
                           <div className="w-px bg-gray-200 dark:bg-gray-600"></div>
                           <button onClick={() => handleStatusChange('done')} className={`flex-1 py-1.5 text-[10px] font-bold transition-colors flex items-center justify-center gap-1 ${selectedPatient.status === 'done' ? 'bg-emerald-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-600'}`}><CheckCircle2 size={10} /> مكتملة</button>
                           <div className="w-px bg-gray-200 dark:bg-gray-600"></div>
@@ -1121,19 +1231,25 @@ export default function App() {
                     )}
                   </div>
 
-                  <div className="flex gap-2">
-                    <div onClick={() => setShowCostDetailsModal(true)} className="flex-1 bg-gray-50 dark:bg-gray-700 p-2 rounded-xl text-center border border-gray-100 dark:border-gray-700 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors">
-                      <p className="text-[10px] text-gray-400 dark:text-gray-500 font-bold mb-1 flex justify-center items-center gap-1">إجمالي التكلفة <Info size={10} /></p>
-                      <input type="number" value={selectedPatient.cost} readOnly className="w-full text-center text-lg font-bold text-gray-700 dark:text-gray-200 bg-transparent dark:text-white border-0 focus:ring-0 p-0 m-0 pointer-events-none cursor-pointer" />
+                  <div className="flex gap-2 w-full">
+                    <div onClick={() => setShowCostDetailsModal(true)} className="flex-1 min-w-0 bg-gray-50 dark:bg-gray-700 p-2 rounded-xl text-center border border-gray-100 dark:border-gray-700 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors flex flex-col justify-center">
+                      <p className={`font-bold mb-1 truncate flex justify-center items-center gap-1 ${getPatientLabCost(selectedPatient) > 0 ? 'text-[10px]' : 'text-xs'} text-gray-500`}><Info size={10} className="inline opacity-70" /> إجمالي التكلفة</p>
+                      <input type="text" value={formatCurrency(selectedPatient.cost)} readOnly className={`w-full text-center font-bold text-gray-800 dark:text-gray-100 bg-transparent outline-none truncate cursor-pointer pointer-events-none ${getPatientLabCost(selectedPatient) > 0 ? 'text-sm md:text-base' : 'text-lg md:text-xl'}`} />
                     </div>
-                    <div className="flex-1 bg-[#f8f7ff] dark:bg-indigo-900/20 p-2 rounded-xl text-center border border-indigo-50 dark:border-indigo-900/50 flex flex-col justify-center">
-                      <p className="text-[10px] text-[#5a55d2] dark:text-indigo-400 font-bold mb-1">إجمالي المدفوعات</p>
-                      <p className="text-lg font-black text-[#5a55d2] dark:text-indigo-400 leading-none">{formatCurrency(selectedPatient.paid)}</p>
+                    <div onClick={() => setShowPatientPaidModal(true)} className="flex-1 min-w-0 bg-[#f8f7ff] dark:bg-indigo-900/20 p-2 rounded-xl text-center border border-indigo-50 dark:border-indigo-900/50 flex flex-col justify-center cursor-pointer hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-colors">
+                      <p className={`font-bold mb-1 truncate flex justify-center items-center gap-1 ${getPatientLabCost(selectedPatient) > 0 ? 'text-[10px]' : 'text-xs'} text-[#5a55d2]`}><Info size={10} className="inline opacity-70" /> {getPatientLabCost(selectedPatient) > 0 ? 'المدفوعات' : 'إجمالي المدفوعات'}</p>
+                      <input type="text" value={formatCurrency(selectedPatient.paid)} readOnly className={`w-full text-center font-black text-[#5a55d2] bg-transparent outline-none truncate cursor-pointer pointer-events-none ${getPatientLabCost(selectedPatient) > 0 ? 'text-sm md:text-base' : 'text-lg md:text-xl'}`} />
                     </div>
-                    <div className="flex-1 bg-[#fffcf5] dark:bg-amber-900/20 p-2 rounded-xl text-center border border-amber-100 dark:border-amber-900/50 flex flex-col justify-center">
-                      <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold mb-1">المتبقي</p>
-                      <p className="text-lg font-black text-amber-500 leading-none">{formatCurrency(selectedPatient.remaining)}</p>
+                    <div className={`flex-1 min-w-0 p-2 rounded-xl text-center border flex flex-col justify-center ${selectedPatient.remaining > 0 ? 'bg-[#fffcf5] dark:bg-amber-900/20 border-amber-100 dark:border-amber-900/50' : 'bg-gray-50 dark:bg-gray-700 border-gray-100 dark:border-gray-700'}`}>
+                      <p className={`font-bold mb-1 truncate flex justify-center items-center gap-1 ${getPatientLabCost(selectedPatient) > 0 ? 'text-[10px]' : 'text-xs'} ${selectedPatient.remaining > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}>المتبقي</p>
+                      <input type="text" value={formatCurrency(selectedPatient.remaining)} readOnly className={`w-full text-center font-black bg-transparent outline-none truncate pointer-events-none ${getPatientLabCost(selectedPatient) > 0 ? 'text-sm md:text-base' : 'text-lg md:text-xl'} ${selectedPatient.remaining > 0 ? 'text-amber-500 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`} />
                     </div>
+                    {getPatientLabCost(selectedPatient) > 0 && (
+                      <div className="flex-1 min-w-0 bg-red-50 dark:bg-red-900/20 p-2 rounded-xl text-center border border-red-100 dark:border-red-900/50 flex flex-col justify-center">
+                        <p className="text-[10px] text-red-600 dark:text-red-400 font-bold mb-1 truncate flex justify-center items-center gap-1">حساب المعامل</p>
+                        <input type="text" value={formatCurrency(getPatientLabCost(selectedPatient))} readOnly className="w-full text-center text-sm md:text-base font-bold text-red-600 dark:text-red-400 bg-transparent outline-none truncate pointer-events-none" />
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1147,7 +1263,7 @@ export default function App() {
 
                 {/* نموذج إدخال العملية المالية (يظهر عند اختيار عنصر من القائمة السابقة) */}
                 {financialAction && (
-                  <div className="bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 p-3 rounded-2xl mb-4 animate-fade-in flex flex-col gap-2">
+                  <div id="financial-edit-box" className={`border p-3 rounded-2xl mb-4 transition-all duration-300 animate-fade-in flex flex-col gap-2 ${editingVisitId && financialAction ? 'bg-indigo-50/80 dark:bg-indigo-900/40 border-[#5a55d2] ring-2 ring-[#5a55d2]/30 shadow-md transform scale-[1.01]' : 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-100 dark:border-indigo-800'}`}>
                     <div className="flex justify-between items-center">
                       <h3 className="text-xs font-bold flex items-center gap-1.5 text-indigo-800 dark:text-indigo-300">
                         {financialAction === 'lab' && <><FlaskConical size={14} className="text-red-500"/> حساب معمل</>}
@@ -1156,66 +1272,74 @@ export default function App() {
                         {financialAction === 'fee' && <><Receipt size={14} className="text-amber-500"/> رسوم إضافية</>}
                         {financialAction === 'refund' && <><Undo size={14} className="text-indigo-500"/> استرداد مالي</>}
                       </h3>
-                      <button onClick={() => {setFinancialAction(null); setFinAmount(''); setFinNote('');}} className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300"><X size={14} /></button>
+                      <button onClick={() => {
+                        if (editingVisitId && financialAction) {
+                          setEditingVisitId(null);
+                        }
+                        setFinancialAction(null); 
+                        setFinAmount(''); 
+                        setFinNote('');
+                        setFinLabWorkType('');
+                      }} className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300"><X size={14} /></button>
                     </div>
                     <div className="flex gap-2">
-                      <input type="number" placeholder="المبلغ..." value={finAmount} onChange={(e) => setFinAmount(e.target.value)} className="w-20 text-xs border border-indigo-200 dark:border-indigo-700 rounded-xl p-2 focus:border-[#5a55d2] outline-none text-center bg-white dark:bg-gray-800 shrink-0" />
                       {financialAction === 'lab' ? (
                         <>
-                          <input type="text" placeholder="اسم المعمل" value={finNote} onChange={(e) => setFinNote(e.target.value)} className="flex-1 min-w-0 text-xs border border-indigo-200 dark:border-indigo-700 rounded-xl p-2 focus:border-[#5a55d2] outline-none bg-white dark:bg-gray-800" />
-                          <input type="text" placeholder="نوع العمل" value={finLabWorkType} onChange={(e) => setFinLabWorkType(e.target.value)} className="flex-1 min-w-0 text-xs border border-indigo-200 dark:border-indigo-700 rounded-xl p-2 focus:border-[#5a55d2] outline-none bg-white dark:bg-gray-800" />
+                          <input type="text" placeholder="نوع العمل..." value={finLabWorkType} onChange={(e) => setFinLabWorkType(e.target.value)} className="flex-1 min-w-0 text-xs border border-indigo-200 dark:border-indigo-700 rounded-xl p-2 focus:border-[#5a55d2] outline-none bg-white dark:bg-gray-800" />
+                          <input type="text" placeholder="اسم المعمل..." value={finNote} onChange={(e) => setFinNote(e.target.value)} className="flex-1 min-w-0 text-xs border border-indigo-200 dark:border-indigo-700 rounded-xl p-2 focus:border-[#5a55d2] outline-none bg-white dark:bg-gray-800" />
                         </>
                       ) : (
                         <input type="text" placeholder="ملاحظة (اختياري)..." value={finNote} onChange={(e) => setFinNote(e.target.value)} className="flex-1 text-xs border border-indigo-200 dark:border-indigo-700 rounded-xl p-2 focus:border-[#5a55d2] outline-none bg-white dark:bg-gray-800" />
                       )}
+                      <input type="number" placeholder="المبلغ..." value={finAmount} onChange={(e) => setFinAmount(e.target.value)} className="w-20 text-xs border border-indigo-200 dark:border-indigo-700 rounded-xl p-2 focus:border-[#5a55d2] outline-none text-center bg-white dark:bg-gray-800 shrink-0" />
                       <button onClick={executeFinancialAction} className="bg-[#5a55d2] text-white px-3 rounded-xl hover:bg-indigo-700 transition-colors shrink-0"><Check size={16} /></button>
                     </div>
                   </div>
                 )}
 
                 {/* نموذج الجلسة العادية */}
-                <div className="bg-white dark:bg-gray-800 border border-dashed border-gray-200 dark:border-gray-600 p-3 rounded-2xl mb-4">
+                <div id="session-edit-box" className={`bg-white dark:bg-gray-800 border p-3 rounded-2xl mb-4 transition-all duration-300 ${editingVisitId && !financialAction ? 'border-emerald-400 ring-2 ring-emerald-400/50 dark:border-emerald-500 shadow-md transform scale-[1.01]' : 'border-dashed border-gray-200 dark:border-gray-600'}`}>
                   <div className="flex justify-between items-center mb-2">
-                    <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 flex items-center gap-1">
-                      {editingVisitId ? <Edit2 size={14} className="text-[#5a55d2] dark:text-indigo-400" /> : <Plus size={14} />} 
-                      {editingVisitId ? 'تعديل بيانات الجلسة' : 'تسجيل إجراء / دفعة جديدة'}
-                    </h3>
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    
-                    <div className="flex gap-2">
-                      <input type="text" placeholder="نوع الإجراء (مثلاً: حشو عصب)" value={sessionProcedure} onChange={(e) => setSessionProcedure(e.target.value)} className="flex-1 text-xs border border-gray-200 dark:border-gray-600 bg-transparent dark:text-white rounded-xl p-2.5 focus:border-[#5a55d2] outline-none" />
-                      <button onClick={() => setShowSessionDetails(!showSessionDetails)} className={`w-10 flex justify-center items-center rounded-xl border transition-colors ${showSessionDetails ? 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-200 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400' : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-600'}`}>
-                        <FileText size={14} />
-                      </button>
+                      <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                        {editingVisitId && !financialAction ? <Edit2 size={14} className="text-[#10b981] dark:text-emerald-400" /> : <Plus size={14} />} 
+                        {editingVisitId && !financialAction ? 'تعديل بيانات الجلسة' : 'تسجيل إجراء / دفعة جديدة'}
+                      </h3>
                     </div>
-
-                    {showSessionDetails && (
-                      <textarea placeholder="تفاصيل دقيقة للإجراء (اختياري)..." value={sessionNotes} onChange={(e) => setSessionNotes(e.target.value)} rows={1} className="w-full text-xs border border-gray-200 dark:border-gray-600 bg-transparent dark:text-white rounded-xl p-2 focus:border-[#5a55d2] outline-none resize-none animate-fade-in" />
-                    )}
-
-                    <div className="flex gap-2">
-                      <div className="flex-1 relative">
-                        <span className="absolute -top-2 right-2 bg-white dark:bg-gray-800 px-1 text-[8px] text-gray-400 dark:text-gray-500">تكلفة الإجراء</span>
-                        <input type="number" placeholder="0" value={sessionCost} onChange={(e) => setSessionCost(e.target.value)} className="w-full text-xs border border-gray-200 dark:border-gray-600 bg-transparent dark:text-white rounded-xl p-2 focus:border-[#5a55d2] outline-none text-center" />
-                      </div>
+                    <div className="flex flex-col gap-2">
                       
-                      <div className="flex-1 relative">
-                        <span className="absolute -top-2 right-2 bg-white dark:bg-gray-800 px-1 text-[8px] text-[#5a55d2] dark:text-indigo-400">المدفوع الان</span>
-                        <input type="number" placeholder="0" value={sessionPaid} onChange={(e) => setSessionPaid(e.target.value)} className="w-full text-xs border border-[#5a55d2] dark:border-indigo-500 rounded-xl p-2 focus:border-[#5a55d2] outline-none text-center font-bold text-[#5a55d2] dark:text-indigo-400 bg-[#f8f7ff] dark:bg-indigo-900/20" />
+                      <div className="flex gap-2">
+                        <input id="session-procedure-input" type="text" placeholder="نوع الإجراء (مثلاً: حشو عصب)" value={sessionProcedure} onChange={(e) => setSessionProcedure(e.target.value)} className="flex-1 text-xs border border-gray-200 dark:border-gray-600 bg-transparent dark:text-white rounded-xl p-2.5 focus:border-[#5a55d2] outline-none" />
+                        <button onClick={() => setShowSessionDetails(!showSessionDetails)} className={`w-10 flex justify-center items-center rounded-xl border transition-colors ${showSessionDetails ? 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-200 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400' : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-600'}`}>
+                          <FileText size={14} />
+                        </button>
                       </div>
 
-                      {editingVisitId ? (
-                        <div className="flex gap-1 items-center">
-                          <button onClick={handleAddSession} className="bg-[#5a55d2] text-white h-full px-3 rounded-xl hover:bg-indigo-700 transition-colors flex justify-center items-center"><Check size={16} /></button>
-                          <button onClick={() => {setEditingVisitId(null); setSessionProcedure(''); setSessionCost(''); setSessionPaid(''); setSessionNotes(''); setShowSessionDetails(false);}} className="bg-gray-200 dark:bg-gray-600 text-gray-600 dark:text-gray-300 h-full px-3 rounded-xl hover:bg-gray-300 transition-colors flex justify-center items-center"><X size={16} /></button>
-                        </div>
-                      ) : (
-                        <button onClick={handleAddSession} className="bg-[#10b981] text-white px-4 rounded-xl hover:bg-emerald-600 transition-colors flex justify-center items-center"><Plus size={18} /></button>
+                      {showSessionDetails && (
+                        <textarea placeholder="تفاصيل دقيقة للإجراء (اختياري)..." value={sessionNotes} onChange={(e) => setSessionNotes(e.target.value)} rows={1} className="w-full text-xs border border-gray-200 dark:border-gray-600 bg-transparent dark:text-white rounded-xl p-2 focus:border-[#5a55d2] outline-none resize-none animate-fade-in" />
                       )}
+
+                      <div className="flex gap-2">
+                        <div className="flex-1 relative">
+                          <span className="absolute -top-2 right-2 bg-white dark:bg-gray-800 px-1 text-[8px] text-gray-400 dark:text-gray-500">تكلفة الإجراء</span>
+                          <input type="number" placeholder="0" value={sessionCost} onChange={(e) => setSessionCost(e.target.value)} className="w-full text-xs border border-gray-200 dark:border-gray-600 bg-transparent dark:text-white rounded-xl p-2 focus:border-[#5a55d2] outline-none text-center" />
+                        </div>
+                        
+                        <div className="flex-1 relative">
+                          <span className="absolute -top-2 right-2 bg-white dark:bg-gray-800 px-1 text-[8px] text-[#5a55d2] dark:text-indigo-400">المدفوع الان</span>
+                          <input type="number" placeholder="0" value={sessionPaid} onChange={(e) => setSessionPaid(e.target.value)} className="w-full text-xs border border-[#5a55d2] dark:border-indigo-500 rounded-xl p-2 focus:border-[#5a55d2] outline-none text-center font-bold text-[#5a55d2] dark:text-indigo-400 bg-[#f8f7ff] dark:bg-indigo-900/20" />
+                        </div>
+
+                        {editingVisitId && !financialAction ? (
+                          <div className="flex gap-1 items-center">
+                            <button onClick={handleAddSession} className="bg-[#10b981] text-white h-full px-3 rounded-xl hover:bg-emerald-600 transition-colors flex justify-center items-center"><Check size={16} /></button>
+                            <button onClick={() => {setEditingVisitId(null); setSessionProcedure(''); setSessionCost(''); setSessionPaid(''); setSessionNotes(''); setShowSessionDetails(false);}} className="bg-red-50 dark:bg-red-900/30 text-red-500 h-full px-3 rounded-xl hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors flex justify-center items-center"><X size={16} /></button>
+                          </div>
+                        ) : (
+                          <button onClick={handleAddSession} className="bg-[#10b981] text-white px-4 rounded-xl hover:bg-emerald-600 transition-colors flex justify-center items-center"><Plus size={18} /></button>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
 
                 {/* قسم السجلات المطوي (Accordion) */}
                 <div onClick={() => setIsHistoryExpanded(!isHistoryExpanded)} className="flex items-center justify-between mb-2 px-1 cursor-pointer bg-gray-50 dark:bg-gray-700 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 dark:bg-gray-700 transition-colors border border-gray-100 dark:border-gray-700">
@@ -1250,11 +1374,22 @@ export default function App() {
                           {/* السطر الأول: التاريخ وأزرار التحكم */}
                           <div className="flex justify-between items-center mb-2 border-b border-gray-50 dark:border-gray-700 pb-2">
                             <span className="text-[10px] text-[#5a55d2] dark:text-indigo-300 font-bold bg-indigo-50 dark:bg-indigo-900/30 px-2 py-0.5 rounded-md flex items-center gap-1"><Calendar size={10} /> {v.date}</span>
-                            <div className="flex gap-3">
-                              {!v.isFinancial && <button onClick={() => handleEditSession(v)} className="text-[#5a55d2] dark:text-indigo-400 text-[10px] font-bold flex items-center gap-0.5 hover:underline"><Edit2 size={10}/> تعديل</button>}
-                              <button onClick={() => handleDeleteSession(v.id, v.isFinancial)} className="text-red-500 dark:text-red-400 text-[10px] font-bold flex items-center gap-0.5 hover:underline">
-                                {v.isFinancial ? <Undo size={10}/> : <Trash2 size={10}/>} 
-                                {v.isFinancial ? 'تراجع' : 'حذف'}
+                            <div className="flex gap-1.5">
+                              {!v.isFinancial && v.cost > 0 && (
+                                <button onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveSplitVisitId(v.id);
+                                  setTempVisitSplits(v.splits || []);
+                                  setShowVisitSplitModal(true);
+                                }} className="p-1.5 bg-fuchsia-50 dark:bg-fuchsia-900/30 text-fuchsia-600 dark:text-fuchsia-400 rounded hover:bg-fuchsia-100 dark:hover:bg-fuchsia-900/50 transition-colors" title="تجزئة الإجراء">
+                                  <PieChart size={12}/>
+                                </button>
+                              )}
+                              <button onClick={() => handleEditSession(v)} className="p-1.5 bg-gray-50 dark:bg-gray-700 text-indigo-500 dark:text-indigo-400 rounded hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors" title="تعديل">
+                                <Edit2 size={12}/>
+                              </button>
+                              <button onClick={() => handleDeleteSession(v.id, v.isFinancial)} className="p-1.5 bg-red-50 dark:bg-red-900/30 text-red-500 dark:text-red-400 rounded hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors" title={v.isFinancial ? 'تراجع' : 'حذف'}>
+                                {v.isFinancial ? <Undo size={12}/> : <Trash2 size={12}/>}
                               </button>
                             </div>
                           </div>
@@ -1277,11 +1412,11 @@ export default function App() {
                               {v.notes && <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1 leading-tight">{v.notes}</p>}
                             </div>
                             <div className="text-left flex flex-col items-end justify-center min-w-[70px] pl-1 gap-0.5">
-                              {v.cost > 0 && <span className={`${v.type === 'fee' ? 'text-xs font-bold text-amber-600 dark:text-amber-400' : 'text-[10px] font-bold text-gray-500 dark:text-gray-400'}`}>تكلفة: {v.type === 'fee' ? '+' : ''}{formatCurrency(v.cost)}</span>}
-                              {v.cost < 0 && <span className="text-xs font-bold text-emerald-500 dark:text-emerald-400">خصم: {formatCurrency(Math.abs(v.cost))}</span>}
+                              {v.cost > 0 && <span className={`${v.type === 'fee' ? 'text-xs font-bold text-amber-600 dark:text-amber-400' : 'text-[10px] font-bold text-gray-500 dark:text-gray-400'}`}>التكلفة: {v.type === 'fee' ? '+' : ''}{formatCurrency(v.cost)}</span>}
+                              {v.cost < 0 && <span className="text-xs font-bold text-emerald-500 dark:text-emerald-400">الخصم: {formatCurrency(Math.abs(v.cost))}</span>}
                               
-                              {v.paid > 0 && <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">دفع: +{formatCurrency(v.paid)}</span>}
-                              {v.paid < 0 && <span className="text-xs font-bold text-indigo-500 dark:text-indigo-400">إرجاع: {formatCurrency(Math.abs(v.paid))}</span>}
+                              {v.paid > 0 && <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">المدفوع: +{formatCurrency(v.paid)}</span>}
+                              {v.paid < 0 && <span className="text-xs font-bold text-indigo-500 dark:text-indigo-400">مسترد: {formatCurrency(Math.abs(v.paid))}</span>}
                               
                               {v.labCost > 0 && <span className="text-xs font-bold text-red-500 dark:text-red-400">معمل: {formatCurrency(v.labCost)}</span>}
                               {(!v.cost && !v.paid && !v.labCost) && <span className="text-[10px] text-gray-400 dark:text-gray-500">بدون مبالغ</span>}
@@ -1357,6 +1492,47 @@ export default function App() {
                   setShowEditAmountsModal(false);
                 }} className="flex-1 bg-[#5a55d2] text-white py-2 rounded-lg text-sm font-bold hover:bg-indigo-700 transition-colors">حفظ التعديلات</button>
                 <button onClick={() => setShowEditAmountsModal(false)} className="flex-1 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 py-2 rounded-lg text-sm font-bold hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">إلغاء</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* نافذة تفاصيل المدفوعات */}
+        {showPatientPaidModal && selectedPatient && (
+          <div className="absolute inset-0 z-[120] bg-black/50 flex justify-center items-center backdrop-blur-sm p-4" onClick={() => setShowPatientPaidModal(false)}>
+            <div className="bg-white dark:bg-gray-800 w-full max-w-sm rounded-2xl shadow-xl flex flex-col max-h-[80vh]" onClick={e => e.stopPropagation()}>
+              <div className="flex justify-between items-center p-4 border-b border-gray-100 dark:border-gray-700">
+                <h3 className="text-sm font-bold text-[#5a55d2] dark:text-indigo-400 flex items-center gap-2">
+                  <Wallet size={16} /> سجل مدفوعات المريض
+                </h3>
+                <button onClick={() => setShowPatientPaidModal(false)} className="p-1.5 bg-gray-100 dark:bg-gray-700 rounded-full hover:bg-gray-200 dark:hover:bg-gray-600"><X size={14} className="text-gray-600 dark:text-gray-300" /></button>
+              </div>
+              
+              <div className="p-4 flex-1 overflow-y-auto">
+                <div className="space-y-2">
+                  {selectedPatient.visits.filter(v => typeof v.paid === 'number' && v.paid > 0).map(visit => (
+                    <div key={visit.id} className="bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3 shadow-sm flex flex-col gap-1.5">
+                      <div className="flex justify-between items-start">
+                        <span className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1 bg-gray-50 dark:bg-gray-700 px-1.5 py-0.5 rounded"><Calendar size={10} /> {visit.date}</span>
+                        <span className="text-sm font-bold text-[#5a55d2] dark:text-indigo-400">{formatCurrency(visit.paid)}</span>
+                      </div>
+                      <p className="text-xs font-bold text-gray-700 dark:text-gray-200">{visit.procedure || 'دفعة غير محددة'}</p>
+                      {visit.notes && <p className="text-[10px] text-gray-500 dark:text-gray-400">{visit.notes}</p>}
+                    </div>
+                  ))}
+                  {selectedPatient.visits.filter(v => typeof v.paid === 'number' && v.paid > 0).length === 0 && (
+                    <div className="text-center text-xs text-gray-400 dark:text-gray-500 py-6 bg-gray-50 dark:bg-gray-700/30 rounded-xl border border-dashed border-gray-200 dark:border-gray-600">
+                      لا توجد أي مدفوعات مسجلة لهذا المريض
+                    </div>
+                  )}
+                </div>
+              </div>
+              
+              <div className="p-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 rounded-b-2xl">
+                 <div className="flex justify-between items-center bg-[#f8f7ff] dark:bg-indigo-900/20 p-2.5 rounded-xl border border-indigo-100 dark:border-indigo-800/50">
+                   <span className="text-xs font-bold text-indigo-700 dark:text-indigo-400">إجمالي المدفوعات:</span>
+                   <span className="text-lg font-black text-[#5a55d2] dark:text-indigo-400">{formatCurrency(selectedPatient.paid)}</span>
+                 </div>
               </div>
             </div>
           </div>
@@ -1481,14 +1657,40 @@ export default function App() {
 
                   <div className="space-y-2 mb-4">
                     {tempVisitSplits.map(split => (
-                      <div key={split.id} className="flex justify-between items-center bg-white dark:bg-gray-800 p-2 rounded-lg border border-gray-100 dark:border-gray-700 shadow-sm">
-                        <span className="text-xs font-bold text-gray-700 dark:text-gray-200">{split.name}</span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-gray-600 dark:text-gray-300">{formatCurrency(split.amount)}</span>
-                          <button onClick={() => {
-                            setTempVisitSplits(tempVisitSplits.filter(s => s.id !== split.id));
-                          }} className="p-1 text-red-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded"><Trash2 size={12} /></button>
-                        </div>
+                      <div key={split.id} className={`flex justify-between items-center p-2 rounded-lg border shadow-sm transition-all ${editingSplitId === split.id ? 'bg-blue-50/50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-800' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}`}>
+                        {editingSplitId === split.id ? (
+                          <div className="flex gap-2 w-full animate-fade-in">
+                            <input type="text" value={editingSplitName} onChange={e => setEditingSplitName(e.target.value)} className="flex-1 text-xs border border-blue-200 dark:border-blue-700 rounded-lg p-1.5 bg-white dark:bg-gray-800 outline-none focus:border-[#5a55d2]" />
+                            <input type="number" value={editingSplitAmount} onChange={e => setEditingSplitAmount(e.target.value)} className="w-20 text-xs border border-blue-200 dark:border-blue-700 rounded-lg p-1.5 bg-white dark:bg-gray-800 outline-none focus:border-[#5a55d2] text-center" />
+                            <button onClick={() => {
+                              if (editingSplitName && editingSplitAmount) {
+                                const amt = parseFloat(editingSplitAmount);
+                                if (amt > 0) {
+                                  setTempVisitSplits(tempVisitSplits.map(s => s.id === editingSplitId ? { ...s, name: editingSplitName, amount: amt } : s));
+                                  setEditingSplitId(null);
+                                }
+                              }
+                            }} className="bg-[#10b981] text-white p-1.5 rounded-lg hover:bg-emerald-600 transition-colors h-[28px] w-[28px] flex justify-center items-center shrink-0 shadow-sm"><Check size={14} /></button>
+                            <button onClick={() => setEditingSplitId(null)} className="bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-300 p-1.5 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors h-[28px] w-[28px] flex justify-center items-center shrink-0 shadow-sm"><X size={14} /></button>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="text-xs font-bold text-gray-700 dark:text-gray-200">{split.name}</span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-gray-600 dark:text-gray-300">{formatCurrency(split.amount)}</span>
+                              <div className="flex gap-1 border-r border-gray-100 dark:border-gray-700 pr-2 ml-1">
+                                <button onClick={() => {
+                                  setEditingSplitId(split.id);
+                                  setEditingSplitName(split.name);
+                                  setEditingSplitAmount(split.amount.toString());
+                                }} className="p-1 text-[#5a55d2] hover:text-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded transition-colors" title="تعديل"><Edit2 size={12} /></button>
+                                <button onClick={() => {
+                                  setTempVisitSplits(tempVisitSplits.filter(s => s.id !== split.id));
+                                }} className="p-1 text-red-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors" title="حذف"><Trash2 size={12} /></button>
+                              </div>
+                            </div>
+                          </>
+                        )}
                       </div>
                     ))}
                     {tempVisitSplits.length === 0 && (
