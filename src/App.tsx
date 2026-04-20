@@ -902,11 +902,11 @@ export default function App() {
                     <input type="number" value={calcPercent} onChange={(e) => setCalcPercent(e.target.value)} className="w-10 text-center text-sm font-bold text-[#5a55d2] dark:text-indigo-400 bg-white dark:bg-gray-800 border border-indigo-100 dark:border-indigo-800 rounded-lg py-1 focus:outline-none" />
                   </div>
                   <div className="flex gap-1 flex-wrap justify-center">
-                    {[40, 45, 50, 55, 60].map(pct => (
+                    {[40, 50, 60].map(pct => (
                       <button key={pct} onClick={() => setCalcPercent(pct.toString())} className={`px-2 py-1 rounded-lg text-[10px] font-bold ${calcPercent === pct.toString() ? 'bg-white dark:bg-gray-700 text-[#5a55d2] dark:text-indigo-400 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-700'}`}>{pct}%</button>
                     ))}
                   </div>
-                  <div className="flex-1 bg-[#10b981] text-white rounded-lg px-2 py-1.5 flex justify-center items-center ml-1">
+                  <div className="flex-1 bg-[#10b981] text-white rounded-lg px-2 py-1.5 flex justify-center items-center ml-1 min-w-[60px]">
                     <span className="text-sm font-black truncate">{formatCurrency((((calcFromTotal ? totalSystemCost : calcFromRemaining ? totalSystemRemaining : totalSystemPaid) - (deductLabCost ? totalSystemLabCost : 0)) * (parseFloat(calcPercent) || 0) / 100) - (deductWithdrawals ? totalMonthWithdrawals : 0))}</span>
                   </div>
                 </div>
@@ -1009,7 +1009,7 @@ export default function App() {
             </h2>
             <div className="relative flex-1">
               <Search className="absolute right-2 top-1.5 text-gray-400 dark:text-gray-500" size={14} />
-              <input type="text" placeholder="بحث..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full border border-gray-200 dark:border-gray-600 bg-transparent dark:text-white rounded-full py-1 pr-7 pl-2 text-xs focus:outline-none focus:border-[#5a55d2]" />
+              <input type="text" placeholder="بحث..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-white rounded-xl py-1 pr-7 pl-2 text-xs focus:outline-none focus:border-[#5a55d2] shadow-sm" />
             </div>
             <div className="flex items-center gap-1.5 relative">
               <button onClick={() => {setShowFilterMenu(!showFilterMenu); setShowSortMenu(false); setShowMonthMenu(false);}} className={`p-1.5 rounded-lg border ${statusFilter !== 'all' ? 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-200 dark:border-indigo-700 text-[#5a55d2] dark:text-indigo-400' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'}`}><Filter size={14} /></button>
@@ -1117,7 +1117,7 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 w-full">
-                      <span className="truncate">{selectedPatient.name}</span>
+                      <span className="truncate">{selectedPatient.name || (!selectedPatient.id ? 'إضافة مريض جديد' : 'مريض بدون اسم')}</span>
                       <button onClick={() => setIsEditingName(true)} className="p-1 text-gray-400 hover:text-[#5a55d2] transition-colors shrink-0"><Edit2 size={14} /></button>
                     </div>
                   )}
